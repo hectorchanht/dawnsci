@@ -1,0 +1,156 @@
+/* DawnSci oracle — verified numbers, or it says so.
+ * Single source of every number on the page. test.js fails if any rule breaks:
+ *  - Every listed entry is Grade A: a primary or definitional source (BIPM SI, NIST CODATA 2022,
+ *    NIST SP 811) or pure mathematics recomputed by the test itself.
+ *  - Every source is https on a primary host (bipm.org, nist.gov, oeis.org for digit references).
+ *  - Measured constants carry their CODATA uncertainty; exact ones say "exact".
+ *  - Anything DawnSci cannot grade is never given a value: it is listed as Refused (grade R) with the reason.
+ * URL = state: ?q=<search> and ?lang=en|zh. Plain script, no build, no dependencies.
+ */
+(function (root) {
+  'use strict';
+
+  var SI = 'https://www.bipm.org/en/measurement-units/si-defining-constants';
+  var BROCHURE = 'https://www.bipm.org/en/publications/si-brochure';
+  var NIST = 'https://physics.nist.gov/cgi-bin/cuu/Value?';
+  var SP811 = 'https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b8';
+
+  var CHECKED = '2026-12-06';
+
+  // num = value in SI units, used by test.js for independent cross-checks.
+  var ENTRIES = [
+    // SI defining constants (exact by definition since 2019)
+    { id: 'c', sym: 'c', en: 'Speed of light in vacuum', zh: '真空光速', value: '299 792 458', unit: 'm/s', num: 299792458, exact: true, basis: { en: 'SI defining constant (BIPM, 2019)', zh: 'SI 定義常數（BIPM，2019）' }, src: SI, cat: 'si' },
+    { id: 'h', sym: 'h', en: 'Planck constant', zh: '普朗克常數', value: '6.626 070 15 × 10⁻³⁴', unit: 'J s', num: 6.62607015e-34, exact: true, basis: { en: 'SI defining constant (BIPM, 2019)', zh: 'SI 定義常數（BIPM，2019）' }, src: SI, cat: 'si' },
+    { id: 'e', sym: 'e', en: 'Elementary charge', zh: '基本電荷', value: '1.602 176 634 × 10⁻¹⁹', unit: 'C', num: 1.602176634e-19, exact: true, basis: { en: 'SI defining constant (BIPM, 2019)', zh: 'SI 定義常數（BIPM，2019）' }, src: SI, cat: 'si' },
+    { id: 'k', sym: 'k', en: 'Boltzmann constant', zh: '玻爾茲曼常數', value: '1.380 649 × 10⁻²³', unit: 'J/K', num: 1.380649e-23, exact: true, basis: { en: 'SI defining constant (BIPM, 2019)', zh: 'SI 定義常數（BIPM，2019）' }, src: SI, cat: 'si' },
+    { id: 'na', sym: 'Nₐ', en: 'Avogadro constant', zh: '亞佛加德羅常數', value: '6.022 140 76 × 10²³', unit: 'mol⁻¹', num: 6.02214076e23, exact: true, basis: { en: 'SI defining constant (BIPM, 2019)', zh: 'SI 定義常數（BIPM，2019）' }, src: SI, cat: 'si' },
+    { id: 'cs', sym: 'Δν_Cs', en: 'Caesium-133 hyperfine frequency (defines the second)', zh: '銫-133 超精細躍遷頻率（定義「秒」）', value: '9 192 631 770', unit: 'Hz', num: 9192631770, exact: true, basis: { en: 'SI defining constant (BIPM)', zh: 'SI 定義常數（BIPM）' }, src: SI, cat: 'si' },
+    { id: 'kcd', sym: 'K_cd', en: 'Luminous efficacy of 540 THz light', zh: '540 THz 光嘅發光效能', value: '683', unit: 'lm/W', num: 683, exact: true, basis: { en: 'SI defining constant (BIPM)', zh: 'SI 定義常數（BIPM）' }, src: SI, cat: 'si' },
+
+    // Exact by derivation from the defining constants (NIST CODATA 2022 lists them as exact)
+    { id: 'r', sym: 'R', en: 'Molar gas constant (Nₐ·k)', zh: '摩爾氣體常數（Nₐ·k）', value: '8.314 462 618…', unit: 'J mol⁻¹ K⁻¹', num: 8.314462618, exact: true, basis: { en: 'Exact: Nₐ × k (NIST CODATA 2022)', zh: '精確：Nₐ × k（NIST CODATA 2022）' }, src: NIST + 'r', cat: 'derived' },
+    { id: 'f', sym: 'F', en: 'Faraday constant (Nₐ·e)', zh: '法拉第常數（Nₐ·e）', value: '96 485.332 12…', unit: 'C/mol', num: 96485.33212, exact: true, basis: { en: 'Exact: Nₐ × e (NIST CODATA 2022)', zh: '精確：Nₐ × e（NIST CODATA 2022）' }, src: NIST + 'f', cat: 'derived' },
+    { id: 'sigma', sym: 'σ', en: 'Stefan–Boltzmann constant', zh: '斯特藩–玻爾茲曼常數', value: '5.670 374 419… × 10⁻⁸', unit: 'W m⁻² K⁻⁴', num: 5.670374419e-8, exact: true, basis: { en: 'Exact: from h, c, k (NIST CODATA 2022)', zh: '精確：由 h、c、k 推出（NIST CODATA 2022）' }, src: NIST + 'sigma', cat: 'derived' },
+    { id: 'ev', sym: 'eV', en: 'Electron volt in joules', zh: '電子伏特換算焦耳', value: '1.602 176 634 × 10⁻¹⁹', unit: 'J', num: 1.602176634e-19, exact: true, basis: { en: 'Exact: 1 eV = e × 1 V (NIST CODATA 2022)', zh: '精確：1 eV = e × 1 V（NIST CODATA 2022）' }, src: NIST + 'evj', cat: 'derived' },
+
+    // Measured constants (CODATA 2022 recommended values, with standard uncertainty)
+    { id: 'g', sym: 'G', en: 'Newtonian constant of gravitation', zh: '萬有引力常數', value: '6.674 30(15) × 10⁻¹¹', unit: 'm³ kg⁻¹ s⁻²', num: 6.6743e-11, exact: false, unc: { en: '± 0.000 15 × 10⁻¹¹ (relative 2.2 × 10⁻⁵)', zh: '± 0.000 15 × 10⁻¹¹（相對 2.2 × 10⁻⁵）' }, basis: { en: 'Measured: CODATA 2022 (NIST)', zh: '量度值：CODATA 2022（NIST）' }, src: NIST + 'bg', cat: 'measured' },
+    { id: 'alpha', sym: 'α', en: 'Fine-structure constant', zh: '精細結構常數', value: '7.297 352 5643(11) × 10⁻³', unit: '(dimensionless)', num: 7.2973525643e-3, exact: false, unc: { en: '± 0.000 000 0011 × 10⁻³ (relative 1.6 × 10⁻¹⁰)', zh: '± 0.000 000 0011 × 10⁻³（相對 1.6 × 10⁻¹⁰）' }, basis: { en: 'Measured: CODATA 2022 (NIST)', zh: '量度值：CODATA 2022（NIST）' }, src: NIST + 'alph', cat: 'measured' },
+    { id: 'me', sym: 'mₑ', en: 'Electron mass', zh: '電子質量', value: '9.109 383 7139(28) × 10⁻³¹', unit: 'kg', num: 9.1093837139e-31, exact: false, unc: { en: '± 0.000 000 0028 × 10⁻³¹ (relative 3.1 × 10⁻¹⁰)', zh: '± 0.000 000 0028 × 10⁻³¹（相對 3.1 × 10⁻¹⁰）' }, basis: { en: 'Measured: CODATA 2022 (NIST)', zh: '量度值：CODATA 2022（NIST）' }, src: NIST + 'me', cat: 'measured' },
+    { id: 'mp', sym: 'mₚ', en: 'Proton mass', zh: '質子質量', value: '1.672 621 925 95(52) × 10⁻²⁷', unit: 'kg', num: 1.67262192595e-27, exact: false, unc: { en: '± 0.000 000 000 52 × 10⁻²⁷ (relative 3.1 × 10⁻¹⁰)', zh: '± 0.000 000 000 52 × 10⁻²⁷（相對 3.1 × 10⁻¹⁰）' }, basis: { en: 'Measured: CODATA 2022 (NIST)', zh: '量度值：CODATA 2022（NIST）' }, src: NIST + 'mp', cat: 'measured' },
+
+    // Conventional values fixed by definition
+    { id: 'gn', sym: 'gₙ', en: 'Standard acceleration of gravity', zh: '標準重力加速度', value: '9.806 65', unit: 'm/s²', num: 9.80665, exact: true, basis: { en: 'Conventional value, 3rd CGPM 1901 (NIST CODATA lists it exact)', zh: '約定值，1901 年第 3 屆 CGPM（NIST CODATA 列為精確）' }, src: NIST + 'gn', cat: 'convention' },
+    { id: 'atm', sym: 'atm', en: 'Standard atmosphere', zh: '標準大氣壓', value: '101 325', unit: 'Pa', num: 101325, exact: true, basis: { en: 'Conventional value, 10th CGPM 1954 (NIST CODATA lists it exact)', zh: '約定值，1954 年第 10 屆 CGPM（NIST CODATA 列為精確）' }, src: NIST + 'stdatm', cat: 'convention' },
+    { id: 'zeroc', sym: '0 °C', en: 'Zero degrees Celsius in kelvin', zh: '攝氏零度換算 kelvin', value: '273.15', unit: 'K', num: 273.15, exact: true, basis: { en: 'Definition: t/°C = T/K − 273.15 (SI Brochure)', zh: '定義：t/°C = T/K − 273.15（SI Brochure）' }, src: BROCHURE, cat: 'convention' },
+    { id: 'au', sym: 'au', en: 'Astronomical unit', zh: '天文單位', value: '149 597 870 700', unit: 'm', num: 149597870700, exact: true, basis: { en: 'Definition: IAU 2012 Resolution B2, listed in SI Brochure Table 8', zh: '定義：IAU 2012 決議 B2，載於 SI Brochure 表 8' }, src: BROCHURE, cat: 'convention' },
+    { id: 'litre', sym: 'L', en: 'Litre in cubic metres', zh: '公升換算立方米', value: '0.001', unit: 'm³', num: 0.001, exact: true, basis: { en: 'Definition: 1 L = 1 dm³ (SI Brochure Table 8)', zh: '定義：1 L = 1 dm³（SI Brochure 表 8）' }, src: BROCHURE, cat: 'convention' },
+    { id: 'day', sym: 'd', en: 'Seconds in a day', zh: '一日嘅秒數', value: '86 400', unit: 's', num: 86400, exact: true, basis: { en: 'Definition: 1 d = 24 h = 86 400 s (SI Brochure Table 8)', zh: '定義：1 d = 24 h = 86 400 s（SI Brochure 表 8）' }, src: BROCHURE, cat: 'convention' },
+    { id: 'inch', sym: 'in', en: 'Inch in metres', zh: '英寸換算米', value: '0.0254', unit: 'm', num: 0.0254, exact: true, basis: { en: 'Definition: international inch, 1959 agreement (NIST SP 811)', zh: '定義：1959 年國際英寸協定（NIST SP 811）' }, src: SP811, cat: 'convention' },
+
+    // Mathematics and calendar — recomputed by test.js, not taken on trust
+    { id: 'pi', sym: 'π', en: 'Pi (circumference ÷ diameter)', zh: '圓周率', value: '3.141 592 653 589 79…', unit: '', num: Math.PI, exact: true, basis: { en: 'Mathematics (digits: OEIS A000796)', zh: '數學（位數：OEIS A000796）' }, src: 'https://oeis.org/A000796', cat: 'math' },
+    { id: 'phi', sym: 'φ', en: 'Golden ratio (1+√5)/2', zh: '黃金比例 (1+√5)/2', value: '1.618 033 988 749 89…', unit: '', num: (1 + Math.sqrt(5)) / 2, exact: true, basis: { en: 'Mathematics (digits: OEIS A001622)', zh: '數學（位數：OEIS A001622）' }, src: 'https://oeis.org/A001622', cat: 'math' },
+    { id: 'days2026', sym: '2026', en: 'Days in the year 2026', zh: '2026 年嘅日數', value: '365', unit: 'days', num: 365, exact: true, basis: { en: 'Gregorian rule: 2026 is not divisible by 4, so not a leap year', zh: '格里曆規則：2026 唔能被 4 整除，唔係閏年' }, src: null, computed: true, cat: 'math' }
+  ];
+
+  // Asked often, cannot be graded. Never given a value.
+  var REFUSED = [
+    { id: 'hubble', en: 'Hubble constant H₀', zh: '哈勃常數 H₀', why: { en: 'Leading measurements disagree (about 67 vs 73 km/s/Mpc — the "Hubble tension"). No single primary value to grade.', zh: '主要量度互相矛盾（約 67 對 73 km/s/Mpc，即「哈勃張力」）。冇單一 primary 數值可評級。' } },
+    { id: 'stars', en: 'Number of stars in the Milky Way', zh: '銀河系恆星數目', why: { en: 'Only model estimates exist, spread widely (roughly 100 to 400 billion). No primary count.', zh: '只有模型估算，範圍好闊（約 1000 億至 4000 億）。冇 primary 點算。' } },
+    { id: 'population', en: 'World population right now', zh: '此刻世界人口', why: { en: 'No primary source counts it in real time; live counters are projections.', zh: '冇 primary 來源實時點算；網上計數器只係推算。' } }
+  ];
+
+  var GRADE_A = { en: 'Grade A — primary or definitional source', zh: 'A 級 — primary 或定義來源' };
+
+  var PRIMARY_HOSTS = ['bipm.org', 'nist.gov', 'oeis.org'];
+
+  function hostOf(u) {
+    var m = /^https:\/\/([a-z0-9.-]+)(\/|$|\?)/i.exec(u || '');
+    return m ? m[1].toLowerCase().replace(/^www\./, '') : null;
+  }
+  function isPrimary(u) {
+    var h = hostOf(u);
+    if (!h) return false;
+    return PRIMARY_HOSTS.some(function (p) { return h === p || h.slice(-(p.length + 1)) === '.' + p; });
+  }
+
+  // Problems with one entry; empty list = it may be shown.
+  function entryProblems(e) {
+    var p = [];
+    if (!e || typeof e !== 'object') return ['not an object'];
+    ['id', 'sym', 'en', 'zh', 'value', 'cat'].forEach(function (k) {
+      if (typeof e[k] !== 'string' || !e[k].trim()) p.push(k + ' missing');
+    });
+    if (typeof e.num !== 'number' || !isFinite(e.num)) p.push('num must be a finite number');
+    if (!e.basis || !e.basis.en || !e.basis.zh) p.push('basis must be bilingual');
+    if (e.computed) { if (e.src) p.push('computed entries carry no source link'); }
+    else if (!isPrimary(e.src)) p.push('source must be https on a primary host (' + PRIMARY_HOSTS.join(', ') + ')');
+    if (e.exact === false && !(e.unc && e.unc.en && e.unc.zh)) p.push('measured value must carry its uncertainty');
+    if (e.exact !== true && e.exact !== false) p.push('exact must be true or false');
+    return p;
+  }
+
+  function refusedProblems(r) {
+    var p = [];
+    if (!r || !r.id || !r.en || !r.zh) p.push('refused entry needs id, en, zh');
+    if (!r || !r.why || !r.why.en || !r.why.zh) p.push('refused entry needs a bilingual reason');
+    if (r && ('value' in r || 'num' in r)) p.push('a refused entry must never carry a value');
+    return p;
+  }
+
+  function graded() { return ENTRIES.filter(function (e) { return entryProblems(e).length === 0; }); }
+
+  function norm(s) { return String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, ''); }
+  function matches(e, q) {
+    q = norm(q).trim();
+    if (!q) return true;
+    var hay = norm([e.id, e.sym, e.en, e.zh, e.value, e.unit, e.basis && e.basis.en, e.basis && e.basis.zh].join(' '));
+    return q.split(/\s+/).every(function (t) { return hay.indexOf(t) !== -1; });
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function rowHtml(e, L) {
+    var srcCell = e.src
+      ? '<a href="' + esc(e.src) + '" rel="noopener" target="_blank">' + esc(hostOf(e.src)) + '</a>'
+      : (L === 'zh' ? '計算（見依據）' : 'computed (see basis)');
+    var exact = e.exact ? (L === 'zh' ? '精確' : 'exact') : esc(e.unc[L]);
+    return '<tr id="c-' + esc(e.id) + '" data-id="' + esc(e.id) + '">' +
+      '<td class="q"><span class="sym">' + esc(e.sym) + '</span> ' + esc(e[L]) + '</td>' +
+      '<td class="v"><b>' + esc(e.value) + '</b>' + (e.unit ? ' <span class="u">' + esc(e.unit) + '</span>' : '') +
+        '<div class="x">' + exact + '</div></td>' +
+      '<td><span class="grade" title="' + esc(GRADE_A[L]) + '">A</span></td>' +
+      '<td class="b">' + esc(e.basis[L]) + '<div class="s">' + srcCell + '</div></td></tr>';
+  }
+
+  // Renders table + refused list into the page and wires search to ?q=.
+  function render(doc, L, q) {
+    var list = graded();
+    var shown = list.filter(function (e) { return matches(e, q); });
+    var body = doc.getElementById('oracleRows');
+    if (!body) return shown.length;
+    body.innerHTML = shown.map(function (e) { return rowHtml(e, L); }).join('') ||
+      '<tr><td colspan="4" class="none">' + (L === 'zh'
+        ? '冇已評級數值符合「' + esc(q) + '」。DawnSci 唔會估 — 評唔到級就拒答。'
+        : 'No graded number matches “' + esc(q) + '”. DawnSci does not guess — if it cannot grade it, it refuses.') + '</td></tr>';
+    var count = doc.getElementById('oracleCount');
+    if (count) count.textContent = L === 'zh'
+      ? '顯示 ' + shown.length + ' / ' + list.length + ' 條 A 級數值'
+      : 'Showing ' + shown.length + ' of ' + list.length + ' Grade A numbers';
+    var ref = doc.getElementById('refusedList');
+    if (ref) ref.innerHTML = REFUSED.filter(function (r) { return refusedProblems(r).length === 0; }).map(function (r) {
+      return '<li id="r-' + esc(r.id) + '"><span class="grade r">R</span> <b>' + esc(r[L]) + '</b> — ' + esc(r.why[L]) + '</li>';
+    }).join('');
+    return shown.length;
+  }
+
+  var api = {
+    ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED,
+    entryProblems: entryProblems, refusedProblems: refusedProblems, graded: graded,
+    matches: matches, isPrimary: isPrimary, render: render
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.DawnSciOracle = api;
+})(typeof window !== 'undefined' ? window : this);

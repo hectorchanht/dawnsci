@@ -1,0 +1,17 @@
+name: test
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '0 6 * * 1'   # weekly: also re-checks the live site matches the repo
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node test.js
+      - if: github.event_name == 'schedule'
+        run: node test.js --live
