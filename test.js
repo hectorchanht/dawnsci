@@ -165,10 +165,85 @@ ok(llmsProblems(llms).length === 0, 'llms.txt valid: ' + llmsProblems(llms).join
 ok(llmsProblems('<!DOCTYPE html><html>DawnSci</html>').length > 0, 'llmsProblems rejects the HTML fallback');
 ok(llmsProblems(llms.replace('https://openvehicle.dawnstudio.app/mcp', 'x')).length > 0, 'llmsProblems rejects llms.txt without the OpenVehicle MCP');
 
+// --- MCP seam: the stdio server agents run (mcp.js over the same ask() core) ----------------
+const M = require('./mcp.js');
+function schemaProblems(v, sc, at) {
+  at = at || '$'; const p = [];
+  const typeOk = t => t === 'null' ? v === null : t === 'array' ? Array.isArray(v) : t === 'object' ? (v !== null && typeof v === 'object' && !Array.isArray(v)) : typeof v === t;
+  if (sc.anyOf) { if (!sc.anyOf.some(s => schemaProblems(v, s, at).length === 0)) p.push(at + ' matches no anyOf'); return p; }
+  if (sc.type && ![].concat(sc.type).some(typeOk)) return [at + ' not ' + sc.type];
+  if ('const' in sc && v !== sc.const) p.push(at + ' != const');
+  if (sc.enum && sc.enum.indexOf(v) === -1) p.push(at + ' not in enum');
+  if (sc.required) sc.required.forEach(k => { if (!(k in v)) p.push(at + '.' + k + ' missing'); });
+  if (sc.properties && v && typeof v === 'object') Object.keys(sc.properties).forEach(k => { if (k in v) p.push.apply(p, schemaProblems(v[k], sc.properties[k], at + '.' + k)); });
+  if (sc.items && Array.isArray(v)) v.forEach((x, i) => p.push.apply(p, schemaProblems(x, sc.items, at + '[' + i + ']')));
+  return p;
+}
+const askQs = O.graded().map(x => x.id).concat(O.REFUSED.map(x => x.en), ['speed of light', 'constant', 'zzzz-not-a-constant', ' ']);
+askQs.forEach(q => ok(schemaProblems(O.ask(q), M.OUTPUT_SCHEMA).length === 0, 'mcp outputSchema accepts ask(' + JSON.stringify(q) + '): ' + schemaProblems(O.ask(q), M.OUTPUT_SCHEMA).join('; ')));
+ok(schemaProblems({ format: 'dawnsci.answer/v1', query: 'x', grade: 'Z' }, M.OUTPUT_SCHEMA).length > 0 && schemaProblems({ format: 'x', query: 'x', grade: 'A' }, M.OUTPUT_SCHEMA).length > 0, 'mcp outputSchema rejects a bad grade / format');
+// Real process: node cli.js mcp, newline-delimited JSON-RPC in, stdout must be JSON-RPC only.
+const rpc = (method, params, id) => JSON.stringify(Object.assign({ jsonrpc: '2.0', method }, id === undefined ? {} : { id }, params ? { params } : {}));
+const MV = { _meta: { 'io.modelcontextprotocol/protocolVersion': M.MODERN, 'io.modelcontextprotocol/clientCapabilities': {} } };
+const call = (id, args, extra) => rpc('tools/call', Object.assign({ name: 'dawnsci_ask', arguments: args }, extra), id);
+const lines = [
+  rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } }, 1),
+  rpc('notifications/initialized'),
+  rpc('tools/list', {}, 2),
+  call(3, { quantity: 'speed of light' }),
+  call(4, { quantity: 'hubble' }),
+  call(5, { quantity: 'constant' }),
+  call(6, {}),
+  rpc('tools/call', { name: 'nope', arguments: {} }, 7),
+  rpc('frobnicate', {}, 8),
+  'this is not json',
+  rpc('server/discover', MV, 9),
+  call(10, { quantity: 'G' }, MV),
+  rpc('tools/list', { _meta: { 'io.modelcontextprotocol/protocolVersion': '1999-01-01' } }, 11),
+  rpc('initialize', { protocolVersion: '1999-01-01', capabilities: {}, clientInfo: { name: 't', version: '0' } }, 12),
+  rpc('ping', {}, 13)
+];
+const mp = spawnSync(process.execPath, [path.join(__dirname, 'cli.js'), 'mcp'], { input: lines.join('\n') + '\n', encoding: 'utf8', timeout: 10000 });
+const outLines = mp.stdout.split('\n').filter(Boolean);
+let resp = []; try { resp = outLines.map(l => JSON.parse(l)); } catch (_) { resp = null; }
+ok(mp.status === 0 && resp !== null, 'mcp: exits 0 when stdin closes; every stdout line is JSON (' + mp.status + ')');
+resp = resp || [];
+const byRid = id => resp.find(x => x.id === id) || {};
+ok(resp.length === lines.length - 1, 'mcp: one reply per request, none for the notification (' + resp.length + ')');
+ok(byRid(1).result && byRid(1).result.protocolVersion === '2025-06-18' && byRid(1).result.serverInfo.name === 'dawnsci' && byRid(1).result.capabilities.tools, 'mcp initialize: echoes a supported version, serverInfo, tools capability');
+const tl = (byRid(2).result || {}).tools || [];
+ok(tl.length === 1 && tl[0].name === 'dawnsci_ask' && tl[0].inputSchema.required.join() === 'quantity' && tl[0].outputSchema && tl[0].annotations.readOnlyHint === true, 'mcp tools/list: dawnsci_ask(quantity), outputSchema, read-only');
+ok(/openvehicle\.dawnstudio\.app\/mcp/.test(tl[0] && tl[0].description) && O.graded().every(x => tl[0].description.includes(x.id)), 'mcp tool description names OpenVehicle (facts) + every graded id');
+let res = byRid(3).result || {};
+ok(res.isError === false && JSON.stringify(res.structuredContent) === JSON.stringify(O.ask('speed of light')) && res.content[0].text === JSON.stringify(O.ask('speed of light')), 'mcp ask "speed of light": structuredContent + text == oracle ask(), unchanged');
+res = byRid(4).result || {};
+ok(res.isError === false && res.structuredContent && isRefusal(res.structuredContent, 'refused'), 'mcp ask hubble: grade R refused, no value, isError false (a refusal is the answer)');
+res = byRid(5).result || {};
+ok(res.structuredContent && isRefusal(res.structuredContent, 'ambiguous') && res.structuredContent.candidates.length > 1, 'mcp ambiguous: candidates, never a picked value');
+res = byRid(6).result || {};
+ok(res.isError === true && !res.structuredContent && /quantity/.test(res.content[0].text), 'mcp missing quantity: isError true (execution error), no answer');
+ok(byRid(7).error && byRid(7).error.code === -32602, 'mcp unknown tool: -32602');
+ok(byRid(8).error && byRid(8).error.code === -32601, 'mcp unknown method: -32601');
+ok(resp.some(x => x.id === null && x.error && x.error.code === -32700), 'mcp bad JSON: -32700 parse error');
+res = byRid(9).result || {};
+ok(res.resultType === 'complete' && res.supportedVersions.includes(M.MODERN) && res.supportedVersions.includes('2025-11-25') && res.capabilities.tools && res.cacheScope === 'public' && res._meta['io.modelcontextprotocol/serverInfo'].name === 'dawnsci', 'mcp server/discover (2026-07-28): versions, capabilities, serverInfo');
+res = byRid(10).result || {};
+ok(res.resultType === 'complete' && res.structuredContent && res.structuredContent.id === 'g', 'mcp modern per-request version: answered statelessly with resultType');
+ok(byRid(11).error && byRid(11).error.code === -32022 && byRid(11).error.data.supported.includes(M.MODERN), 'mcp unsupported version: -32022 with supported list');
+ok(byRid(12).result && M.LEGACY.includes(byRid(12).result.protocolVersion), 'mcp initialize with unknown version: answers a supported legacy one');
+ok(byRid(13).result && !byRid(13).error, 'mcp ping');
+ok(cli('mcp', 'extra').status === 2, 'cli mcp with arguments: usage error, exit 2');
+const mcpSrc = fs.readFileSync(path.join(__dirname, 'mcp.js'), 'utf8');
+ok(!/\d\.\d{3,}/.test(mcpSrc) && !/process\.stdout\.write|console\.log/.test(mcpSrc.replace(/output = output \|\| process\.stdout/, '')), 'mcp.js holds no numbers of its own and never writes stdout outside the JSON-RPC writer');
+ok(pkg.files.includes('mcp.js'), 'package.json files ship mcp.js');
+ok(html.includes('npx -y github:hectorchanht/dawnsci mcp') && /MCP server[^"]*shipped/.test(html), 'page shows the MCP wiring line + ROADMAP marks the MCP server shipped');
+ok(/MCP server shipped/.test(status[1] || '') && /MCP server 已上線/.test(status[2] || ''), 'STATUS (en + zh) records the MCP server');
+ok(llms.includes('npx -y github:hectorchanht/dawnsci mcp') && llms.includes('dawnsci_ask') && !/MCP server: not yet/.test(llms), 'llms.txt wires the MCP server');
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
-  for (const f of ['index.html', 'oracle.js', 'cli.js', 'llms.txt']) {
+  for (const f of ['index.html', 'oracle.js', 'cli.js', 'mcp.js', 'llms.txt']) {
     const r = await fetch('https://dawnsci.dawnstudio.app/' + (f === 'index.html' ? '' : f) + '?t=' + Date.now());
     const body = Buffer.from(await r.arrayBuffer());
     ok(r.status === 200, 'live ' + f + ' 200');

@@ -2,18 +2,22 @@
 
 > Verified numbers, or it says so: 25 physical constants and units, each Grade A (a primary or definitional source — BIPM SI, NIST CODATA 2022, NIST SP 811 — or pure mathematics the tests recompute), and an explicit refusal (grade R, with the reason) for anything that cannot be graded. DawnSci oracles numbers; its sibling OpenVehicle oracles facts.
 
-DawnSci never picks a value for you: an ambiguous question returns the candidates, a refused one returns why, and neither carries a number. Free, no key, no account. `oracle.js` is the one owner of every number; the page and the CLI only format it.
+DawnSci never picks a value for you: an ambiguous question returns the candidates, a refused one returns why, and neither carries a number. Free, no key, no account. `oracle.js` is the one owner of every number; the page, the CLI and the MCP server only format it.
 
 ## Ask it
 
 - CLI: `npx github:hectorchanht/dawnsci ask "<quantity>" --json` → `dawnsci.answer/v1`: `grade` `A` with `id, symbol, quantity{en,zh}, value, num, unit, exact, uncertainty, basis{en,zh}, source, computed, checked, page`; or `grade` `R` with `reason` (`refused` | `no-match` | `ambiguous` | `empty`) and `why{en,zh}`, never a value. Exit codes: `0` answer · `1` refused or no match · `2` usage error · `3` ambiguous (ask by id).
 - `npx github:hectorchanht/dawnsci list --json`: every graded id and the refused list.
-- MCP server: not yet (roadmap item 3, reusing the same `ask()` core). Until then use the CLI or read `oracle.js`.
+- MCP server (stdio): `npx -y github:hectorchanht/dawnsci mcp` — one tool, `dawnsci_ask {quantity}`, returning the same `dawnsci.answer/v1` object as `structuredContent` (and as JSON text). A refusal is a normal result (`isError: false`, `grade` `R`, no value): report it, never fill in a remembered number. `isError: true` only for a missing or oversized `quantity`. Protocol: `initialize` (2025-11-25 and earlier) or per-request `_meta` + `server/discover` (2026-07-28).
+  - Claude Code: `claude mcp add dawnsci -- npx -y github:hectorchanht/dawnsci mcp`
+  - Any MCP client config: `{"mcpServers": {"dawnsci": {"command": "npx", "args": ["-y", "github:hectorchanht/dawnsci", "mcp"]}}}`
+  - This is Dawn AI's remedy for number hallucination: wire it next to OpenVehicle's MCP (facts), and ask before stating a constant.
 
 ## Data
 
-- [oracle.js](https://dawnsci.dawnstudio.app/oracle.js): the data recipe — every entry (value, numeric value, unit, exact or CODATA uncertainty, basis, primary source URL), the refused list and the rules; plain script, no dependencies. `DawnSciOracle.ask(q)` is the core the CLI calls.
+- [oracle.js](https://dawnsci.dawnstudio.app/oracle.js): the data recipe — every entry (value, numeric value, unit, exact or CODATA uncertainty, basis, primary source URL), the refused list and the rules; plain script, no dependencies. `DawnSciOracle.ask(q)` is the core the CLI and the MCP server call.
 - [cli.js](https://dawnsci.dawnstudio.app/cli.js): the CLI; formats only.
+- [mcp.js](https://dawnsci.dawnstudio.app/mcp.js): the MCP server; wraps `ask()`, holds no numbers.
 - Entry URL: `https://dawnsci.dawnstudio.app/#c-<id>` (for example `#c-g`) · search URL: `https://dawnsci.dawnstudio.app/?q=<text>` · `?lang=zh` for 繁中.
 
 ## Siblings

@@ -8,10 +8,12 @@ A Dawn Studio project — live at https://dawnsci.dawnstudio.app
 
 - `index.html` — the public page: END GOAL, ROADMAP, STATUS, and the searchable oracle table.
 - `oracle.js` — the single source of every number on the page (25 Grade A entries + the refused list), its rules and its renderer.
-- `cli.js` — the CLI: `dawnsci ask <quantity>`. Formats only; every number comes from `oracle.js`.
+- `cli.js` — the CLI: `dawnsci ask <quantity>`, `dawnsci mcp`. Formats only; every number comes from `oracle.js`.
+- `mcp.js` — the MCP server (stdio): tool `dawnsci_ask`, a thin wrapper over `DawnSciOracle.ask()`.
+- `mcp-sdk-check.js` — conformance check: drives the server with the official MCP SDK client (CI runs it).
 - `package.json` — makes the repo runnable as `npx github:hectorchanht/dawnsci` (private: not published to npm).
 - `llms.txt` — the entry point for AIs: what DawnSci answers, how to ask it, and the bridge to OpenVehicle (facts).
-- `test.js` — seam tests: `node test.js` (offline), `node test.js --live` (also checks the deployed `index.html`, `oracle.js`, `cli.js`, `llms.txt` MD5 against the repo; `llms.txt` must be served as `text/plain`, not the HTML fallback).
+- `test.js` — seam tests: `node test.js` (offline), `node test.js --live` (also checks the deployed `index.html`, `oracle.js`, `cli.js`, `mcp.js`, `llms.txt` MD5 against the repo; `llms.txt` must be served as `text/plain`, not the HTML fallback).
 
 ## CLI
 
@@ -28,11 +30,24 @@ Exit codes: `0` graded answer · `1` refused or no match · `2` usage error · `
 
 Why `npx github:` and not the npm registry: GitHub is already the one place DawnSci is deployed from (a push to `main` deploys the page), so the CLI ships from the same commit with no second copy to drift and no registry account to hold. Cost: the first run needs git and fetches the repo.
 
-The core is `DawnSciOracle.ask(q)` in `oracle.js`; roadmap item 3 (MCP server) wraps the same function.
+The core is `DawnSciOracle.ask(q)` in `oracle.js`; the MCP server wraps the same function.
 
-Bridges: Dawn AI's remedy table names DawnSci as the cure for number hallucination — agents call `dawnsci ask … --json` (MCP next) instead of recalling a constant.
+## MCP server (agents)
 
-OpenVehicle (https://openvehicle.dawnstudio.app/llms.txt) is the facts sibling: it names DawnSci for numbers, and DawnSci's `llms.txt` names it back — API `GET /api/check?claim=`, MCP `https://openvehicle.dawnstudio.app/mcp`. When DawnSci's MCP server ships, its tool descriptions name OpenVehicle the same way.
+```sh
+claude mcp add dawnsci -- npx -y github:hectorchanht/dawnsci mcp
+```
+
+Any MCP client: `{"mcpServers": {"dawnsci": {"command": "npx", "args": ["-y", "github:hectorchanht/dawnsci", "mcp"]}}}`.
+
+- One tool, `dawnsci_ask {quantity}` → the `dawnsci.answer/v1` object, unchanged, as `structuredContent` (with an `outputSchema`) and as JSON text. Read-only, idempotent, no network.
+- **Refusals are results, not errors** (`isError: false`, `grade: "R"`, no value). The MCP spec reserves `isError` for execution errors the model should self-correct and retry; a refusal is DawnSci's final answer, and "recovering" from it by recalling a value is the hallucination DawnSci exists to stop. Sibling OpenVehicle makes the same call for its `none` state. `isError: true` is used only for a missing or oversized `quantity`.
+- Protocol: dual-era — `initialize` for clients on 2025-11-25 and earlier (what the current SDKs speak), per-request `_meta` version + `server/discover` for 2026-07-28. Newline-delimited JSON-RPC on stdout only; exits when stdin closes.
+- Seams: `node test.js` drives `node cli.js mcp` as a real process (tools/list, answer, refusal, ambiguous, JSON shape vs `outputSchema`, errors, both protocol eras); `node mcp-sdk-check.js` drives it with the official SDK client; `node mcp-sdk-check.js -- npx -y github:hectorchanht/dawnsci mcp` checks the shipped one.
+
+Bridges: Dawn AI's remedy table names DawnSci as the cure for number hallucination — an agent wires this MCP server (or calls `dawnsci ask … --json`) and asks before stating a constant, instead of recalling one. Pair it with OpenVehicle's MCP for facts.
+
+OpenVehicle (https://openvehicle.dawnstudio.app/llms.txt) is the facts sibling: it names DawnSci for numbers, and DawnSci's `llms.txt` names it back — API `GET /api/check?claim=`, MCP `https://openvehicle.dawnstudio.app/mcp`. DawnSci's MCP tool description and server instructions name OpenVehicle the same way (tested).
 
 ## Oracle rules
 

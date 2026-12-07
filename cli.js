@@ -2,6 +2,7 @@
 // DawnSci CLI — verified numbers, or it says so.
 //   dawnsci ask <quantity> [--json] [--lang en|zh]
 //   dawnsci list [--json]
+//   dawnsci mcp                 (MCP server over stdio — see mcp.js)
 // Every number comes from oracle.js (the same file the page serves); this file only formats.
 // Exit codes: 0 graded answer · 1 refused / no match · 2 usage error · 3 ambiguous (refused, ask by id).
 'use strict';
@@ -15,12 +16,14 @@ const HELP = `dawnsci ${pkg.version} — verified numbers, or it says so.
 Usage:
   dawnsci ask <quantity> [--json] [--lang en|zh]   answer one quantity, or refuse
   dawnsci list [--json]                             list every graded id
+  dawnsci mcp                                       MCP server (stdio) for agents: tool dawnsci_ask
   dawnsci --help | --version
 
 Examples:
   dawnsci ask "speed of light"
   dawnsci ask G --json
   dawnsci ask hubble            # refused: no single primary value (exit 1)
+  claude mcp add dawnsci -- npx -y github:hectorchanht/dawnsci mcp
 
 Exit codes: 0 graded answer · 1 refused or no match · 2 usage · 3 ambiguous (ask by id)
 Answer format: ${O.FORMAT} — grade A (primary), B (secondary, reserved), R (refused).
@@ -69,6 +72,11 @@ function main(argv) {
   if (o.version) { out(pkg.version); return 0; }
   if (o.help || (!o.cmd && !o.bad)) { (o.help ? out : err)(HELP); return o.help ? 0 : EXIT.usage; }
   if (o.bad) { err('dawnsci: ' + o.bad + '\n\n' + HELP); return EXIT.usage; }
+  if (o.cmd === 'mcp') {
+    if (o.words.length || o.json) { err('dawnsci: mcp takes no arguments\n\n' + HELP); return EXIT.usage; }
+    require('./mcp.js').serve();
+    return 0;
+  }
   if (o.cmd === 'list') {
     const rows = O.graded().map(e => ({ id: e.id, symbol: e.sym, en: e.en, zh: e.zh }));
     if (o.json) out(JSON.stringify({ format: O.FORMAT, graded: rows, refused: O.REFUSED.map(r => ({ id: r.id, en: r.en, zh: r.zh })) }, null, 2));

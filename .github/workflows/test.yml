@@ -13,5 +13,7 @@ jobs:
         with:
           node-version: 20
       - run: node test.js
+      - run: npm install --no-save --no-package-lock @modelcontextprotocol/sdk@1
+      - run: node mcp-sdk-check.js   # official MCP SDK client vs the server
       - if: github.event_name == 'schedule'
         run: node test.js --live
