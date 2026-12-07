@@ -312,6 +312,98 @@ ok(/Second function shipped: il\.loss/.test(status[1] || '') && /第二個函數
 ok(/Functions:[^"]*il\.loss[^"]*shipped/.test(html), 'ROADMAP lists il.loss as shipped');
 ok(/il\.loss/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /il\.loss/.test(llms), 'README and llms.txt document il.loss');
 
+// --- coverage burn 2026-12-07: paths that would otherwise break silently --------------------
+// isPrimary: the host gate behind every Grade A source.
+ok(O.isPrimary('https://physics.nist.gov/x') && O.isPrimary('https://www.bipm.org/') && O.isPrimary('https://oeis.org') && O.isPrimary('HTTPS://NIST.GOV/x'), 'isPrimary accepts primary hosts, subdomains, www., any case');
+['http://nist.gov/', 'https://evilnist.gov/', 'https://evil-nist.gov/', 'https://nist.gov@evil.example/', 'https://nist.gov.evil.example/', 'https://nist.gov:8443/', 'ftp://nist.gov/', '', null, undefined, 'nist.gov']
+  .forEach(u => ok(!O.isPrimary(u), 'isPrimary rejects ' + JSON.stringify(u)));
+ok(O.entryProblems(Object.assign({}, base, { exact: 'yes' })).length > 0 && O.entryProblems(Object.assign({}, base, { num: Infinity })).length > 0 && O.entryProblems(null).length > 0, 'entryProblems rejects non-boolean exact, non-finite num, non-object');
+ok(O.entryProblems(Object.assign({}, byId('days2026'), { src: 'https://nist.gov/x' })).length > 0, 'computed entry carrying a source link rejected');
+ok(O.refusedProblems({ id: 'x', en: 'x', zh: 'x', why: { en: 'x', zh: 'x' }, num: 1 }).length > 0 && O.refusedProblems({ id: 'x', en: 'x', zh: 'x', why: { en: 'x' } }).length > 0, 'refused item with num, or a monolingual reason, rejected');
+
+// ask(): every way a person names a quantity resolves to the same single answer.
+O.graded().forEach(x => ok(O.ask(x.sym).id === x.id, 'every graded entry answerable by symbol: ' + x.id + ' (' + x.sym + ')'));
+// KNOWN BUG (reported, not fixed here): "Boltzmann constant" also matches "Stefan–Boltzmann constant", so asking
+// k by its own full name is refused as ambiguous. Listed so the gap is visible; when ask() is fixed, remove k from this list.
+const NAME_AMBIGUOUS = ['k'];
+O.graded().filter(x => !NAME_AMBIGUOUS.includes(x.id)).forEach(x => {
+  ok(O.ask(x.en).id === x.id, 'every graded entry answerable by English name: ' + x.id);
+  ok(O.ask(x.zh).id === x.id, 'every graded entry answerable by 繁中 name: ' + x.id);
+});
+NAME_AMBIGUOUS.forEach(id => ok(O.ask(byId(id).en).reason === 'ambiguous', 'known bug still present (update NAME_AMBIGUOUS when fixed): ask(' + JSON.stringify(byId(id).en) + ') ambiguous'));
+O.REFUSED.forEach(x => ok(O.ask(x.zh).refused_id === x.id && O.ask(x.id).refused_id === x.id, 'every refused item refuses by 繁中 name and by id: ' + x.id));
+ok(O.ask('SPEED OF LIGHT').id === 'c' && O.ask('  light   speed ').id === 'c', 'ask is case-, order- and whitespace-insensitive');
+ok(O.ask('  c  ').query === 'c', 'ask trims the query it echoes');
+['undefined', 'null', 'NaN', '[object Object]'].forEach(q => ok(isRefusal(O.ask(q), 'no-match'), 'missing fields never make ' + JSON.stringify(q) + ' match'));
+ok(isRefusal(O.ask('   '), 'empty') && isRefusal(O.ask(undefined), 'empty'), 'whitespace / undefined query refused as empty');
+const amb = O.ask('boltzmann');
+ok(amb.candidates.every(x => O.ask(x.id).id === x.id), 'every ambiguous candidate id answers when asked again (the advertised recovery path)');
+O.graded().forEach(x => { const a1 = O.ask(x.id); ok(a1.computed === !!x.computed && (a1.computed ? a1.source === null : a1.source === x.src) && (a1.exact ? a1.uncertainty === null : !!a1.uncertainty.en), 'answer for ' + x.id + ': source/computed/uncertainty consistent'); });
+ok(/^\d{4}-\d{2}-\d{2}$/.test(O.CHECKED) && O.ask('c').checked === O.CHECKED, 'checked date is ISO and carried on answers');
+const askedA = O.ask('c'); askedA.num = 1; askedA.quantity.en = 'tampered';
+ok(O.ask('c').num === 299792458 && byId('c').en === 'Speed of light in vacuum', 'mutating an answer never changes the oracle');
+
+// Page anchors: every answer.page link lands on a row the page actually renders.
+d = stubDoc(); O.render(d, 'en', '');
+O.graded().forEach(x => ok(d.els.oracleRows.innerHTML.includes('id="c-' + x.id + '"') && O.ask(x.id).page.endsWith('#c-' + x.id), 'page anchor #c-' + x.id + ' exists'));
+ok(O.render({ getElementById: () => null }, 'en', 'planck') === 1, 'render without the table returns the match count, no throw');
+ok(O.renderFunctions({ getElementById: () => null }, 'en') === 0, 'renderFunctions without the table returns 0, no throw');
+ok(O.fn('nope') === null, 'fn(unknown) → null');
+d = stubDoc(); O.render(d, 'zh', '');
+ok(/計算（見依據）/.test(d.els.oracleRows.innerHTML) && /顯示 25 \/ 25/.test(d.els.oracleCount.textContent), 'render 繁中: computed source cell + count');
+
+// xyk.swap defaults and edges.
+ok(S({ x: 10, y: 20000, out: 1 }).pay === S({ x: 10, y: 20000, out: 1, fee: 0 }).pay && S({ x: 10, y: 20000, out: 1, fee: null }).grade === 'A', 'xyk.swap: fee omitted / null means 0');
+const tiny = S({ x: 10, y: 20000, out: 1e-9, fee: 0 });
+ok(tiny.grade === 'A' && tiny.impact >= 0 && tiny.impact < 1e-6, 'xyk.swap: tiny trade has ~zero impact');
+ok(S({ x: 10, y: 20000, out: 1, fee: 0.003 }).inputs.fee === 0.003 && S({ x: 10, y: 20000, out: 1, fee: '0' }).grade === 'R', 'xyk.swap echoes inputs; string fee refused');
+
+// CLI: argument forms not yet exercised.
+r = cli('ask', 'c', '--lang=zh');
+ok(r.status === 0 && /真空光速/.test(r.stdout), 'cli --lang=zh form');
+ok(cli('-v').stdout.trim() === pkg.version && cli('-h').status === 0 && /Usage:/.test(cli('-h').stdout), 'cli -v / -h short forms');
+r = cli('ask', 'c', '--lang');
+ok(r.status === 2 && /--lang must be en or zh/.test(r.stderr), 'cli --lang without a value: usage error, exit 2');
+ok(cli('ask', '   ').status === 2, 'cli ask with a blank quantity: exit 2 (empty)');
+r = cli('ask', 'constant', '--json');
+try { j = JSON.parse(r.stdout); } catch (_) { j = null; }
+ok(r.status === 3 && j && isRefusal(j, 'ambiguous'), 'cli --json ambiguous: R on stdout, exit 3');
+r = cli('ask', 'speed', 'of', 'light');
+ok(r.status === 0 && /299 792 458/.test(r.stdout), 'cli joins unquoted words into one quantity');
+r = cli('ask', 'days2026');
+ok(r.status === 0 && /computed \(see basis\)/.test(r.stdout), 'cli shows a computed entry as computed, not a blank source');
+r = cli('ask', 'G');
+ok(/uncertainty ± 0\.000 15/.test(r.stdout), 'cli shows a measured value with its uncertainty');
+r = cli('list');
+ok(r.status === 0 && r.stdout.trim().split('\n').length === O.graded().length, 'cli list (text): one line per graded id');
+ok(/真空光速/.test(cli('list', '--lang', 'zh').stdout), 'cli list --lang zh');
+const C = require('./cli.js');
+ok(Object.keys(C.EXIT).length === 6 && ['refused', 'no-match', 'ambiguous', 'empty'].every(k => typeof C.EXIT[k] === 'number'), 'cli EXIT covers every refusal reason (no undefined exit code)');
+ok(C.parse(['ask', '--json', 'speed', 'of', 'light']).words.join(' ') === 'speed of light' && C.parse(['-']).cmd === '-', 'cli parse: flags anywhere, lone "-" is a word');
+
+// MCP handle(): in-process edges the stdio run does not reach.
+const H = m => M.handle(m, {});
+ok(H([{ jsonrpc: '2.0', id: 1, method: 'ping' }]).error.code === -32600, 'mcp batch → -32600');
+ok(H({ jsonrpc: '2.0', id: 1, result: {} }) === null && H({ jsonrpc: '2.0', id: 1, error: { code: 1 } }) === null, 'mcp client responses get no reply');
+ok(H({ jsonrpc: '1.0', id: 5, method: 'ping' }).error.code === -32600 && H({ jsonrpc: '2.0', id: 5 }).error.code === -32600 && H({ jsonrpc: '2.0', id: 5 }).id === 5, 'mcp invalid request → -32600 with its id');
+ok(H(null).error.code === -32600 && H(null).id === null, 'mcp null message → -32600, id null');
+ok(H({ jsonrpc: '2.0', id: 0, method: 'ping' }).id === 0, 'mcp id 0 is a request, not a notification');
+const toolCall = args => H({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'dawnsci_ask', arguments: args } }).result;
+ok(toolCall({ quantity: 'x'.repeat(201) }).isError === true && toolCall({ quantity: 'x'.repeat(200) }).isError === false, 'mcp quantity: 200 chars allowed, 201 is an execution error');
+ok(toolCall({ quantity: '   ' }).isError === true && toolCall({ quantity: 42 }).isError === true && !toolCall({ quantity: 42 }).structuredContent, 'mcp blank / non-string quantity: isError, no answer');
+ok(H({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'dawnsci_ask' } }).result.isError === true, 'mcp tools/call without arguments: isError');
+const modernInit = H({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: M.MODERN } }).result;
+ok(M.LEGACY.includes(modernInit.protocolVersion), 'mcp initialize never answers the stateless modern version');
+ok(H({ jsonrpc: '2.0', method: 'tools/call', params: { _meta: { 'io.modelcontextprotocol/protocolVersion': 'bogus' } } }) === null, 'mcp notification with bad version: no reply');
+ok(M.line('', {}) === '' && M.line('   ', {}) === '', 'mcp blank line → nothing written');
+const st = {}; M.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, st);
+ok(st.protocolVersion === '2025-03-26', 'mcp initialize records the negotiated version in state');
+const { PassThrough } = require('stream');
+const pin = new PassThrough(), pout = new PassThrough(); let got = '';
+pout.on('data', b => { got += b; });
+const mcpServe = new Promise(res => { M.serve(pin, pout).on('close', () => setImmediate(() => res(got))); });
+pin.end(rpc('ping', {}, 1) + '\r\n\r\n' + call(2, { quantity: 'c' }) + '\r\n');
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
@@ -326,7 +418,10 @@ async function live() {
     }
   }
 }
-(process.argv.includes('--live') ? live() : Promise.resolve()).then(() => {
+mcpServe.then(out => {
+  const rs = out.split('\n').filter(Boolean).map(l => JSON.parse(l));
+  ok(rs.length === 2 && rs[0].id === 1 && rs[1].result.structuredContent.id === 'c', 'mcp serve(): CRLF lines in-process, blank lines skipped, one reply each');
+}).then(() => process.argv.includes('--live') ? live() : null).then(() => {
   console.log(passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 });
