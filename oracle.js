@@ -189,7 +189,7 @@
 
   // --- Functions: Grade A pure mathematics you call with inputs (format dawnsci.fn/v1) -------
   // A function entry is Grade A because test.js recomputes it independently (for xyk.swap: Uniswap v2's
-  // own integer getAmountIn, in BigInt). Bad input is refused (grade R, reason + why), never guessed or clamped.
+  // own integer getAmountIn, in BigInt; for il.loss: LP vs hold value from two xyk.swap pool states). Bad input is refused (grade R, reason + why), never guessed or clamped.
   var FN_FORMAT = 'dawnsci.fn/v1';
   var XYK_FEES = [0, 0.003]; // 0 = fee off; 0.003 = Uniswap v2's 0.3% swap fee (paid on the amount in)
 
@@ -217,11 +217,44 @@
     };
   }
 
+  // il.loss — impermanent loss of a 50/50 constant-product LP position when the price of X (in Y) moves
+  // by the ratio r = P1 / P0 (fee off, value measured in Y). Normalised to a deposit worth 1 at P0:
+  // hold = (1 + r) / 2 (keep the two coins), lp = √r (x·y = k after arbitrage), loss = lp / hold − 1
+  // = 2·√r / (1 + r) − 1 ≤ 0, zero only at r = 1, and loss(r) = loss(1/r).
+  function ilLoss(a) {
+    a = a || {};
+    var r = a.r, inputs = { r: r };
+    function no(en, zh) { return { format: FN_FORMAT, fn: 'il.loss', grade: 'R', reason: 'bad-input', inputs: inputs, why: { en: en, zh: zh } }; }
+    if (!(typeof r === 'number' && isFinite(r))) return no('r (new price / old price) must be a finite number.', 'r（新價 / 舊價）必須係有限數字。');
+    if (!(r > 0)) return no('r must be above zero: a price cannot fall to zero or below in a constant-product pool.', 'r 必須大於零：恆定乘積 pool 入面價格唔會跌到零或以下。');
+    var lp = Math.sqrt(r), hold = (1 + r) / 2;
+    return {
+      format: FN_FORMAT, fn: 'il.loss', grade: 'A', inputs: inputs,
+      loss: 2 * lp / (1 + r) - 1, lpValue: lp, holdValue: hold,
+      basis: { en: 'Mathematics: constant product x·y = k, LP value vs holding (2·√r / (1 + r) − 1), recomputed by test.js from xyk.swap pool states', zh: '數學：恆定乘積 x·y = k，LP 價值對比持有（2·√r / (1 + r) − 1），由 test.js 用 xyk.swap 嘅 pool 狀態重新計算' },
+      checked: CHECKED, page: PAGE + '#f-il-loss'
+    };
+  }
+
+  var n2 = function (v) { return v.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
   var FUNCTIONS = [
     { id: 'xyk.swap', en: 'Constant-product swap (x·y = k): take some X out, see what you pay', zh: '恆定乘積兌換（x·y = k）：取出一啲 X，睇你要付幾多',
       signature: 'xyk.swap({ x, y, out, fee }) → { x1, y1, k0, k1, pay, priceBefore, priceAfter, avgPrice, impact }',
       basis: { en: 'Mathematics, recomputed by test.js against Uniswap v2 getAmountIn (integer, BigInt)', zh: '數學，由 test.js 對照 Uniswap v2 getAmountIn（整數，BigInt）重新計算' },
-      fn: xykSwap, example: { x: 10, y: 20000, out: 1, fee: 0 } }
+      fn: xykSwap, example: { x: 10, y: 20000, out: 1, fee: 0 },
+      eg: function (r, ex, L) {
+        return L === 'zh' ? '例：x = ' + n2(ex.x) + '，y = ' + n2(ex.y) + '，取出 ' + n2(ex.out) + ' → 付 ' + n2(r.pay) + '，新 y = ' + n2(r.y1) + '，價格 ' + n2(r.priceBefore) + ' → ' + n2(r.priceAfter)
+                          : 'Example: x = ' + n2(ex.x) + ', y = ' + n2(ex.y) + ', take out ' + n2(ex.out) + ' → pay ' + n2(r.pay) + ', new y = ' + n2(r.y1) + ', price ' + n2(r.priceBefore) + ' → ' + n2(r.priceAfter);
+      } },
+    { id: 'il.loss', en: 'Impermanent loss: what an LP gives up versus holding when the price moves by r', zh: '無常損失（impermanent loss）：價格變動 r 倍時，LP 比單純持有少咗幾多',
+      signature: 'il.loss({ r }) → { loss, lpValue, holdValue }',
+      basis: { en: 'Mathematics, recomputed by test.js from two xyk.swap pool states (arbitrage to the new price)', zh: '數學，由 test.js 用兩個 xyk.swap pool 狀態（套利至新價）重新計算' },
+      fn: ilLoss, example: { r: 4 },
+      eg: function (r, ex, L) {
+        var pct = (r.loss * 100).toFixed(2) + '%';
+        return L === 'zh' ? '例：價格變 ' + n2(ex.r) + ' 倍 → LP 值 ' + n2(r.lpValue) + '，持有值 ' + n2(r.holdValue) + '，損失 ' + pct
+                          : 'Example: price × ' + n2(ex.r) + ' → LP worth ' + n2(r.lpValue) + ', holding worth ' + n2(r.holdValue) + ', loss ' + pct;
+      } }
   ];
   function fn(id) { var f = FUNCTIONS.filter(function (d) { return d.id === id; })[0]; return f ? f.fn : null; }
 
@@ -229,12 +262,8 @@
     var el = doc.getElementById('fnRows');
     if (!el) return 0;
     el.innerHTML = FUNCTIONS.map(function (d) {
-      var r = d.fn(d.example), ex = d.example;
-      var n = function (v) { return v.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
-      var eg = r.grade === 'A'
-        ? (L === 'zh' ? '例：x = ' + n(ex.x) + '，y = ' + n(ex.y) + '，取出 ' + n(ex.out) + ' → 付 ' + n(r.pay) + '，新 y = ' + n(r.y1) + '，價格 ' + n(r.priceBefore) + ' → ' + n(r.priceAfter)
-                    : 'Example: x = ' + n(ex.x) + ', y = ' + n(ex.y) + ', take out ' + n(ex.out) + ' → pay ' + n(r.pay) + ', new y = ' + n(r.y1) + ', price ' + n(r.priceBefore) + ' → ' + n(r.priceAfter))
-        : r.why[L];
+      var r = d.fn(d.example);
+      var eg = r.grade === 'A' ? d.eg(r, d.example, L) : r.why[L];
       return '<tr id="f-' + esc(d.id.replace(/\./g, '-')) + '"><td class="q"><span class="sym">' + esc(d.id) + '</span> ' + esc(d[L]) +
         '</td><td class="v"><code>' + esc(d.signature) + '</code><div class="x">' + esc(eg) + '</div></td>' +
         '<td><span class="grade" title="' + esc(GRADE_A[L]) + '">A</span></td><td class="b">' + esc(d.basis[L]) +
@@ -247,7 +276,7 @@
     ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED, FORMAT: FORMAT,
     entryProblems: entryProblems, refusedProblems: refusedProblems, graded: graded,
     matches: matches, isPrimary: isPrimary, render: render, ask: ask,
-    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, renderFunctions: renderFunctions
+    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, renderFunctions: renderFunctions
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DawnSciOracle = api;

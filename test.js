@@ -268,11 +268,49 @@ ok(wx.format === 'dawnsci.fn/v1' && wx.fn === 'xyk.swap' && wx.basis.en && wx.ba
 ].forEach(a => { const r = S(a); ok(r.grade === 'R' && r.reason === 'bad-input' && r.why.en && r.why.zh && !('pay' in r) && !('y1' in r), 'xyk.swap refuses bad input with a reason and no number: ' + JSON.stringify(a)); });
 ok(O.FUNCTIONS.every(f => f.id && f.en && f.zh && f.signature && f.basis.en && f.basis.zh && f.fn(f.example).grade === 'A'), 'every function entry is bilingual and its example grades A');
 const fdoc = { getElementById: id => id === 'fnRows' ? (fdoc.el = fdoc.el || { innerHTML: '' }) : null };
-ok(O.renderFunctions(fdoc, 'en') === 1 && fdoc.el.innerHTML.includes('id="f-xyk-swap"') && fdoc.el.innerHTML.includes('2,222.22') && fdoc.el.innerHTML.includes('22,222.22'), 'page renders xyk.swap with its worked example computed by the function');
-ok(O.renderFunctions(fdoc, 'zh') === 1 && fdoc.el.innerHTML.includes('付 2,222.22'), 'functions render in 繁中');
+ok(O.renderFunctions(fdoc, 'en') === 2 && fdoc.el.innerHTML.includes('id="f-xyk-swap"') && fdoc.el.innerHTML.includes('2,222.22') && fdoc.el.innerHTML.includes('22,222.22'), 'page renders xyk.swap with its worked example computed by the function');
+ok(O.renderFunctions(fdoc, 'zh') === 2 && fdoc.el.innerHTML.includes('付 2,222.22'), 'functions render in 繁中');
 ok(html.includes('id="fnRows"') && /DawnSciOracle\.renderFunctions\(document,L\)/.test(html), 'page has the functions table and renders it on every language switch');
 ok(/First function shipped: xyk\.swap/.test(status[1] || '') && /第一個函數已上線：xyk\.swap/.test(status[2] || ''), 'STATUS (en + zh) records the first function');
 ok(/Functions:[^"]*xyk\.swap[^"]*shipped/.test(html), 'ROADMAP marks functions shipped');
+
+// --- functions: il.loss is recomputed from two xyk.swap pool states, not from its formula ----
+// Independent check: a 10 ETH / 20,000 USDC pool (P0 = 2,000). An arbitrageur moves the pool to P1 = r·P0
+// with one fee-off xyk.swap (takes ETH out when r > 1; takes USDC out, paying ETH, when r < 1 — the same
+// function with the tokens swapped). LP value = x1·P1 + y1; hold value = x0·P1 + y0; IL = LP / hold − 1.
+const IL = O.il && O.il.loss;
+ok(typeof IL === 'function' && O.fn('il.loss') === IL, 'oracle.js exports il.loss (DawnSciOracle.il.loss and fn("il.loss"))');
+function ilFromPool(r) {
+  const x0 = 10, y0 = 20000, k = x0 * y0, P1 = r * (y0 / x0);
+  if (r === 1) return 0;
+  let x1, y1;
+  if (r > 1) { const s = S({ x: x0, y: y0, out: x0 - Math.sqrt(k / P1), fee: 0 }); x1 = s.x1; y1 = s.y1; }
+  else { const s = S({ x: y0, y: x0, out: y0 - Math.sqrt(k * P1), fee: 0 }); x1 = s.y1; y1 = s.x1; }
+  ok(rel(y1 / x1, P1) < 1e-9, 'pool state after arbitrage sits at the new price P1 = r·P0 (r=' + r + ')');
+  return (x1 * P1 + y1) / (x0 * P1 + y0) - 1;
+}
+[1, 1.1, 1.25, 1.5, 2, 3, 4, 5, 10, 100, 0.9, 0.75, 0.5, 0.25, 0.2, 0.1, 0.01].forEach(r => {
+  const a = IL({ r }), ref = ilFromPool(r);
+  ok(a.grade === 'A' && Math.abs(a.loss - ref) < 1e-12, `il.loss == LP vs hold from two xyk.swap pool states: r=${r} → ${a.loss} vs ${ref}`);
+  ok(a.loss <= 0 && rel(1 + a.loss, a.lpValue / a.holdValue) < 1e-12 && rel(a.lpValue, Math.sqrt(r)) < 1e-15 && rel(a.holdValue, (1 + r) / 2) < 1e-15, 'il.loss loss = lp/hold − 1, never a gain: r=' + r);
+  ok(Math.abs(a.loss - IL({ r: 1 / r }).loss) < 1e-12, 'il.loss is symmetric, loss(r) == loss(1/r): r=' + r);
+});
+ok(IL({ r: 1 }).loss === 0, 'il.loss is exactly 0 when the price does not move');
+ok(Math.abs(IL({ r: 4 }).loss + 0.2) < 1e-15 && Math.abs(IL({ r: 0.25 }).loss + 0.2) < 1e-15, 'il.loss: price ×4 or ÷4 → exactly −20% (2·2/5 − 1)');
+ok(Math.abs(IL({ r: 2 }).loss - (2 * Math.SQRT2 / 3 - 1)) < 1e-15 && IL({ r: 2 }).loss.toFixed(4) === '-0.0572', 'il.loss: price ×2 → −5.72%');
+const wi = IL({ r: 4 });
+ok(wi.format === 'dawnsci.fn/v1' && wi.fn === 'il.loss' && wi.basis.en && wi.basis.zh && wi.page.endsWith('#f-il-loss') && wi.checked === O.CHECKED, 'il.loss answer carries format, basis (EN + 繁中) and page link');
+[{ r: 0 }, { r: -1 }, { r: NaN }, { r: Infinity }, { r: -Infinity }, { r: '4' }, { r: null }, {}, null, undefined].forEach(a => {
+  const r = IL(a);
+  ok(r.grade === 'R' && r.reason === 'bad-input' && r.why.en && r.why.zh && !('loss' in r) && !('lpValue' in r), 'il.loss refuses bad input with a reason and no number: ' + JSON.stringify(a));
+});
+const fdoc2 = { getElementById: id => id === 'fnRows' ? (fdoc2.el = fdoc2.el || { innerHTML: '' }) : null };
+ok(O.renderFunctions(fdoc2, 'en') === 2 && fdoc2.el.innerHTML.includes('id="f-il-loss"') && fdoc2.el.innerHTML.includes('loss -20.00%') && fdoc2.el.innerHTML.includes('holding worth 2.5'), 'page renders il.loss with its worked example computed by the function');
+O.renderFunctions(fdoc2, 'zh');
+ok(fdoc2.el.innerHTML.includes('損失 -20.00%') && fdoc2.el.innerHTML.includes('無常損失'), 'il.loss renders in 繁中');
+ok(/Second function shipped: il\.loss/.test(status[1] || '') && /第二個函數已上線：il\.loss/.test(status[2] || ''), 'STATUS (en + zh) records il.loss');
+ok(/Functions:[^"]*il\.loss[^"]*shipped/.test(html), 'ROADMAP lists il.loss as shipped');
+ok(/il\.loss/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /il\.loss/.test(llms), 'README and llms.txt document il.loss');
 
 // --- live -------------------------------------------------------------------------------
 async function live() {
