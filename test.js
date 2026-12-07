@@ -148,14 +148,35 @@ ok(cliSrc.startsWith('#!/usr/bin/env node'), 'cli.js has a node shebang');
 ok((fs.statSync(path.join(__dirname, 'cli.js')).mode & 0o111) !== 0, 'cli.js is executable');
 ok(!/\d\.\d{3,}/.test(cliSrc.replace(/node-version|\d+\.\d+\.\d+/g, '')), 'cli.js holds no numbers of its own (oracle.js is the single owner)');
 
+// --- llms.txt: the AI entry point, and the bridge to OpenVehicle (facts) --------------------
+const llms = fs.readFileSync(path.join(__dirname, 'llms.txt'), 'utf8');
+const OV = ['https://openvehicle.dawnstudio.app/llms.txt', 'https://openvehicle.dawnstudio.app/api/check?claim=', 'https://openvehicle.dawnstudio.app/mcp'];
+function llmsProblems(t) {
+  const p = [];
+  if (!/^# DawnSci\n/.test(t)) p.push('does not open with "# DawnSci" (an HTML fallback would not)');
+  if (/<html|<!doctype/i.test(t)) p.push('looks like HTML');
+  OV.forEach(u => { if (!t.includes(u)) p.push('does not name OpenVehicle ' + u); });
+  if (!t.includes('https://dawnsci.dawnstudio.app/oracle.js')) p.push('does not point at oracle.js (the data recipe)');
+  const n = /\b(\d+) physical constants/.exec(t);
+  if (!n || Number(n[1]) !== O.graded().length) p.push('graded count ' + (n && n[1]) + ' != oracle ' + O.graded().length);
+  return p;
+}
+ok(llmsProblems(llms).length === 0, 'llms.txt valid: ' + llmsProblems(llms).join('; '));
+ok(llmsProblems('<!DOCTYPE html><html>DawnSci</html>').length > 0, 'llmsProblems rejects the HTML fallback');
+ok(llmsProblems(llms.replace('https://openvehicle.dawnstudio.app/mcp', 'x')).length > 0, 'llmsProblems rejects llms.txt without the OpenVehicle MCP');
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
-  for (const f of ['index.html', 'oracle.js', 'cli.js']) {
+  for (const f of ['index.html', 'oracle.js', 'cli.js', 'llms.txt']) {
     const r = await fetch('https://dawnsci.dawnstudio.app/' + (f === 'index.html' ? '' : f) + '?t=' + Date.now());
     const body = Buffer.from(await r.arrayBuffer());
     ok(r.status === 200, 'live ' + f + ' 200');
     ok(md5(body) === md5(fs.readFileSync(path.join(__dirname, f))), 'live ' + f + ' MD5 == repo (' + md5(body) + ')');
+    if (f === 'llms.txt') {
+      ok(/^text\/plain/.test(r.headers.get('content-type') || ''), 'live llms.txt is text/plain, not the HTML fallback (' + r.headers.get('content-type') + ')');
+      ok(llmsProblems(body.toString('utf8')).length === 0, 'live llms.txt names OpenVehicle: ' + llmsProblems(body.toString('utf8')).join('; '));
+    }
   }
 }
 (process.argv.includes('--live') ? live() : Promise.resolve()).then(() => {

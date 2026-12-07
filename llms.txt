@@ -1,0 +1,24 @@
+# DawnSci
+
+> Verified numbers, or it says so: 25 physical constants and units, each Grade A (a primary or definitional source — BIPM SI, NIST CODATA 2022, NIST SP 811 — or pure mathematics the tests recompute), and an explicit refusal (grade R, with the reason) for anything that cannot be graded. DawnSci oracles numbers; its sibling OpenVehicle oracles facts.
+
+DawnSci never picks a value for you: an ambiguous question returns the candidates, a refused one returns why, and neither carries a number. Free, no key, no account. `oracle.js` is the one owner of every number; the page and the CLI only format it.
+
+## Ask it
+
+- CLI: `npx github:hectorchanht/dawnsci ask "<quantity>" --json` → `dawnsci.answer/v1`: `grade` `A` with `id, symbol, quantity{en,zh}, value, num, unit, exact, uncertainty, basis{en,zh}, source, computed, checked, page`; or `grade` `R` with `reason` (`refused` | `no-match` | `ambiguous` | `empty`) and `why{en,zh}`, never a value. Exit codes: `0` answer · `1` refused or no match · `2` usage error · `3` ambiguous (ask by id).
+- `npx github:hectorchanht/dawnsci list --json`: every graded id and the refused list.
+- MCP server: not yet (roadmap item 3, reusing the same `ask()` core). Until then use the CLI or read `oracle.js`.
+
+## Data
+
+- [oracle.js](https://dawnsci.dawnstudio.app/oracle.js): the data recipe — every entry (value, numeric value, unit, exact or CODATA uncertainty, basis, primary source URL), the refused list and the rules; plain script, no dependencies. `DawnSciOracle.ask(q)` is the core the CLI calls.
+- [cli.js](https://dawnsci.dawnstudio.app/cli.js): the CLI; formats only.
+- Entry URL: `https://dawnsci.dawnstudio.app/#c-<id>` (for example `#c-g`) · search URL: `https://dawnsci.dawnstudio.app/?q=<text>` · `?lang=zh` for 繁中.
+
+## Siblings
+
+- [OpenVehicle](https://openvehicle.dawnstudio.app/llms.txt): facts — every Dawn canon fact citable, with source, live check and correction history; answers from canon or says 未有收錄 (not yet in canon), never a guess. Ask DawnSci for numbers, OpenVehicle for facts in Dawn canon.
+  - API: `GET https://openvehicle.dawnstudio.app/api/check?claim=<text>` → `{state: "found"|"none", hits, near, seed}`.
+  - Remote MCP server: `https://openvehicle.dawnstudio.app/mcp` (Streamable HTTP, stateless) — tools `check_claim {claim}`, `get_reference {id}`.
+- [Source code](https://github.com/hectorchanht/dawnsci)

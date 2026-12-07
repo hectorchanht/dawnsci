@@ -10,7 +10,8 @@ A Dawn Studio project — live at https://dawnsci.dawnstudio.app
 - `oracle.js` — the single source of every number on the page (25 Grade A entries + the refused list), its rules and its renderer.
 - `cli.js` — the CLI: `dawnsci ask <quantity>`. Formats only; every number comes from `oracle.js`.
 - `package.json` — makes the repo runnable as `npx github:hectorchanht/dawnsci` (private: not published to npm).
-- `test.js` — seam tests: `node test.js` (offline), `node test.js --live` (also checks the deployed `index.html`, `oracle.js`, `cli.js` MD5 against the repo).
+- `llms.txt` — the entry point for AIs: what DawnSci answers, how to ask it, and the bridge to OpenVehicle (facts).
+- `test.js` — seam tests: `node test.js` (offline), `node test.js --live` (also checks the deployed `index.html`, `oracle.js`, `cli.js`, `llms.txt` MD5 against the repo; `llms.txt` must be served as `text/plain`, not the HTML fallback).
 
 ## CLI
 
@@ -30,6 +31,8 @@ Why `npx github:` and not the npm registry: GitHub is already the one place Dawn
 The core is `DawnSciOracle.ask(q)` in `oracle.js`; roadmap item 3 (MCP server) wraps the same function.
 
 Bridges: Dawn AI's remedy table names DawnSci as the cure for number hallucination — agents call `dawnsci ask … --json` (MCP next) instead of recalling a constant.
+
+OpenVehicle (https://openvehicle.dawnstudio.app/llms.txt) is the facts sibling: it names DawnSci for numbers, and DawnSci's `llms.txt` names it back — API `GET /api/check?claim=`, MCP `https://openvehicle.dawnstudio.app/mcp`. When DawnSci's MCP server ships, its tool descriptions name OpenVehicle the same way.
 
 ## Oracle rules
 
