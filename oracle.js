@@ -187,10 +187,67 @@
     });
   }
 
+  // --- Functions: Grade A pure mathematics you call with inputs (format dawnsci.fn/v1) -------
+  // A function entry is Grade A because test.js recomputes it independently (for xyk.swap: Uniswap v2's
+  // own integer getAmountIn, in BigInt). Bad input is refused (grade R, reason + why), never guessed or clamped.
+  var FN_FORMAT = 'dawnsci.fn/v1';
+  var XYK_FEES = [0, 0.003]; // 0 = fee off; 0.003 = Uniswap v2's 0.3% swap fee (paid on the amount in)
+
+  // xyk.swap — constant-product pool x·y = k. You take `out` of token X from a pool holding x of X and
+  // y of Y, paying in Y. pay = y·out / ((x − out)·(1 − fee)); the fee stays in the pool, so k grows.
+  // priceBefore = y/x, priceAfter = y1/x1, avgPrice = pay/out, impact = avgPrice/priceBefore − 1
+  // (the gap between what you paid per X and the price before your trade; includes the fee).
+  function xykSwap(a) {
+    a = a || {};
+    var x = a.x, y = a.y, out = a.out, fee = a.fee == null ? 0 : a.fee;
+    var inputs = { x: x, y: y, out: out, fee: fee };
+    function no(en, zh) { return { format: FN_FORMAT, fn: 'xyk.swap', grade: 'R', reason: 'bad-input', inputs: inputs, why: { en: en, zh: zh } }; }
+    if (![x, y, out, fee].every(function (n) { return typeof n === 'number' && isFinite(n); })) return no('x, y, out and fee must be finite numbers.', 'x、y、out 同 fee 必須係有限數字。');
+    if (!(x > 0 && y > 0)) return no('Both reserves must be above zero.', '兩邊儲備都必須大於零。');
+    if (!(out > 0)) return no('Amount out must be above zero.', '取出數量必須大於零。');
+    if (!(out < x)) return no('You cannot take out the whole reserve (or more): x·y = k would need infinite Y.', '唔可以取走全部（或更多）儲備：x·y = k 會要無限多 Y。');
+    if (XYK_FEES.indexOf(fee) === -1) return no('fee must be 0 (off) or 0.003 (Uniswap v2, 0.3%).', 'fee 只可以係 0（關）或 0.003（Uniswap v2，0.3%）。');
+    var x1 = x - out, pay = y * out / (x1 * (1 - fee)), y1 = y + pay, pb = y / x, avg = pay / out;
+    return {
+      format: FN_FORMAT, fn: 'xyk.swap', grade: 'A', inputs: inputs,
+      x1: x1, y1: y1, k0: x * y, k1: x1 * y1, pay: pay,
+      priceBefore: pb, priceAfter: y1 / x1, avgPrice: avg, impact: avg / pb - 1,
+      basis: { en: 'Mathematics: constant product x·y = k (Uniswap v2 Core, getAmountIn), recomputed by test.js', zh: '數學：恆定乘積 x·y = k（Uniswap v2 Core，getAmountIn），由 test.js 重新計算' },
+      checked: CHECKED, page: PAGE + '#f-xyk-swap'
+    };
+  }
+
+  var FUNCTIONS = [
+    { id: 'xyk.swap', en: 'Constant-product swap (x·y = k): take some X out, see what you pay', zh: '恆定乘積兌換（x·y = k）：取出一啲 X，睇你要付幾多',
+      signature: 'xyk.swap({ x, y, out, fee }) → { x1, y1, k0, k1, pay, priceBefore, priceAfter, avgPrice, impact }',
+      basis: { en: 'Mathematics, recomputed by test.js against Uniswap v2 getAmountIn (integer, BigInt)', zh: '數學，由 test.js 對照 Uniswap v2 getAmountIn（整數，BigInt）重新計算' },
+      fn: xykSwap, example: { x: 10, y: 20000, out: 1, fee: 0 } }
+  ];
+  function fn(id) { var f = FUNCTIONS.filter(function (d) { return d.id === id; })[0]; return f ? f.fn : null; }
+
+  function renderFunctions(doc, L) {
+    var el = doc.getElementById('fnRows');
+    if (!el) return 0;
+    el.innerHTML = FUNCTIONS.map(function (d) {
+      var r = d.fn(d.example), ex = d.example;
+      var n = function (v) { return v.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
+      var eg = r.grade === 'A'
+        ? (L === 'zh' ? '例：x = ' + n(ex.x) + '，y = ' + n(ex.y) + '，取出 ' + n(ex.out) + ' → 付 ' + n(r.pay) + '，新 y = ' + n(r.y1) + '，價格 ' + n(r.priceBefore) + ' → ' + n(r.priceAfter)
+                    : 'Example: x = ' + n(ex.x) + ', y = ' + n(ex.y) + ', take out ' + n(ex.out) + ' → pay ' + n(r.pay) + ', new y = ' + n(r.y1) + ', price ' + n(r.priceBefore) + ' → ' + n(r.priceAfter))
+        : r.why[L];
+      return '<tr id="f-' + esc(d.id.replace(/\./g, '-')) + '"><td class="q"><span class="sym">' + esc(d.id) + '</span> ' + esc(d[L]) +
+        '</td><td class="v"><code>' + esc(d.signature) + '</code><div class="x">' + esc(eg) + '</div></td>' +
+        '<td><span class="grade" title="' + esc(GRADE_A[L]) + '">A</span></td><td class="b">' + esc(d.basis[L]) +
+        '<div class="s">' + (L === 'zh' ? '計算（見依據）' : 'computed (see basis)') + '</div></td></tr>';
+    }).join('');
+    return FUNCTIONS.length;
+  }
+
   var api = {
     ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED, FORMAT: FORMAT,
     entryProblems: entryProblems, refusedProblems: refusedProblems, graded: graded,
-    matches: matches, isPrimary: isPrimary, render: render, ask: ask
+    matches: matches, isPrimary: isPrimary, render: render, ask: ask,
+    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, renderFunctions: renderFunctions
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DawnSciOracle = api;

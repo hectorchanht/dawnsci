@@ -49,6 +49,10 @@ Bridges: Dawn AI's remedy table names DawnSci as the cure for number hallucinati
 
 OpenVehicle (https://openvehicle.dawnstudio.app/llms.txt) is the facts sibling: it names DawnSci for numbers, and DawnSci's `llms.txt` names it back — API `GET /api/check?claim=`, MCP `https://openvehicle.dawnstudio.app/mcp`. DawnSci's MCP tool description and server instructions name OpenVehicle the same way (tested).
 
+## Functions (pure mathematics you call)
+
+`DawnSciOracle.xyk.swap({ x, y, out, fee })` — constant product x·y = k: take `out` of X from a pool holding x of X and y of Y → `x1, y1, k0, k1, pay, priceBefore, priceAfter, avgPrice, impact` (format `dawnsci.fn/v1`, grade `A`). `fee` is `0` or `0.003` (Uniswap v2's 0.3%, paid on the amount in and kept in the pool). Bad input (out ≤ 0, out ≥ x, non-numbers, any other fee) is refused: grade `R`, `reason: "bad-input"`, a bilingual `why`, no number. Grade A because `test.js` recomputes every case against Uniswap v2's own integer `getAmountIn` (BigInt, 18 / 6 decimals). Load `https://dawnsci.dawnstudio.app/oracle.js` in a page to use it; OpenDeFi's pool toy (https://opendefi.dawnstudio.app/#pool) takes every number from it. Not yet served by the CLI / MCP tool (constants only there).
+
 ## Oracle rules
 
 - Grade A only: a primary or definitional source — BIPM SI, NIST CODATA 2022, NIST SP 811 — or pure mathematics that `test.js` recomputes.

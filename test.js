@@ -240,6 +240,40 @@ ok(html.includes('npx -y github:hectorchanht/dawnsci mcp') && /MCP server[^"]*sh
 ok(/MCP server shipped/.test(status[1] || '') && /MCP server 已上線/.test(status[2] || ''), 'STATUS (en + zh) records the MCP server');
 ok(llms.includes('npx -y github:hectorchanht/dawnsci mcp') && llms.includes('dawnsci_ask') && !/MCP server: not yet/.test(llms), 'llms.txt wires the MCP server');
 
+// --- functions: xyk.swap is recomputed, not trusted ------------------------------------------
+// Independent check: Uniswap v2's own getAmountIn (UniswapV2Library.sol), in integers (BigInt),
+// with ETH at 18 decimals and USDC at 6. The float function must agree within on-chain rounding (≤ 2 USDC base units).
+const S = O.xyk && O.xyk.swap;
+ok(typeof S === 'function' && O.fn('xyk.swap') === S, 'oracle.js exports xyk.swap (DawnSciOracle.xyk.swap and fn("xyk.swap"))');
+function v2AmountIn(amountOut, reserveIn, reserveOut, feeOn) {
+  const num = reserveIn * amountOut * 1000n, den = (reserveOut - amountOut) * (feeOn ? 997n : 1000n);
+  return num / den + 1n; // Uniswap v2 rounds up by one unit
+}
+const E18 = 10n ** 18n, E6 = 10n ** 6n;
+const toUnits = (v, d) => BigInt(Math.round(v * 1e6)) * d / E6;
+[[10, 20000, 1], [10, 20000, 0.5], [10, 20000, 9], [10, 20000, 0.01], [3.5, 7000, 2.25], [1000, 2e6, 999]].forEach(([x, y, out]) => [0, 0.003].forEach(fee => {
+  const r = S({ x, y, out, fee });
+  const ref = Number(v2AmountIn(toUnits(out, E18), toUnits(y, E6), toUnits(x, E18), fee > 0)) / 1e6;
+  ok(r.grade === 'A' && Math.abs(r.pay - ref) <= 2e-6, `xyk.swap pay == Uniswap v2 getAmountIn (within 1 USDC unit of on-chain rounding): x=${x} y=${y} out=${out} fee=${fee} → ${r.pay} vs ${ref}`);
+  ok(r.x1 === x - out && r.y1 === y + r.pay && r.k0 === x * y, 'xyk.swap reserves move by out / pay: ' + [x, y, out, fee]);
+  ok(fee === 0 ? rel(r.k1, r.k0) < 1e-12 : r.k1 > r.k0, 'xyk.swap keeps k (fee off) or grows it (fee stays in pool): ' + [x, y, out, fee]);
+  ok(rel(r.priceBefore, y / x) < 1e-15 && rel(r.priceAfter, r.y1 / r.x1) < 1e-15 && rel(r.avgPrice, r.pay / out) < 1e-15 && rel(1 + r.impact, r.avgPrice / r.priceBefore) < 1e-12 && r.impact > 0,
+    'xyk.swap prices and impact are consistent: ' + [x, y, out, fee]);
+}));
+const wx = S({ x: 10, y: 20000, out: 1, fee: 0 });
+ok(wx.k0 === 200000 && Math.abs(wx.y1 - 200000 / 9) < 1e-9 && Math.abs(wx.pay - 20000 / 9) < 1e-9 && wx.priceBefore === 2000, 'worked example 10 / 20,000, take 1 → y1 = 22,222.22, pay 2,222.22, price 2,000');
+ok(wx.format === 'dawnsci.fn/v1' && wx.fn === 'xyk.swap' && wx.basis.en && wx.basis.zh && wx.page.endsWith('#f-xyk-swap'), 'xyk.swap answer carries format, basis (EN + 繁中) and page link');
+[{ x: 10, y: 20000, out: 0 }, { x: 10, y: 20000, out: 10 }, { x: 10, y: 20000, out: 11 }, { x: 10, y: 20000, out: -1 }, { x: 0, y: 20000, out: 1 },
+ { x: 10, y: -5, out: 1 }, { x: 10, y: 20000, out: NaN }, { x: '10', y: 20000, out: 1 }, { x: 10, y: 20000, out: 1, fee: 0.01 }, { x: 10, y: 20000, out: Infinity }, null
+].forEach(a => { const r = S(a); ok(r.grade === 'R' && r.reason === 'bad-input' && r.why.en && r.why.zh && !('pay' in r) && !('y1' in r), 'xyk.swap refuses bad input with a reason and no number: ' + JSON.stringify(a)); });
+ok(O.FUNCTIONS.every(f => f.id && f.en && f.zh && f.signature && f.basis.en && f.basis.zh && f.fn(f.example).grade === 'A'), 'every function entry is bilingual and its example grades A');
+const fdoc = { getElementById: id => id === 'fnRows' ? (fdoc.el = fdoc.el || { innerHTML: '' }) : null };
+ok(O.renderFunctions(fdoc, 'en') === 1 && fdoc.el.innerHTML.includes('id="f-xyk-swap"') && fdoc.el.innerHTML.includes('2,222.22') && fdoc.el.innerHTML.includes('22,222.22'), 'page renders xyk.swap with its worked example computed by the function');
+ok(O.renderFunctions(fdoc, 'zh') === 1 && fdoc.el.innerHTML.includes('付 2,222.22'), 'functions render in 繁中');
+ok(html.includes('id="fnRows"') && /DawnSciOracle\.renderFunctions\(document,L\)/.test(html), 'page has the functions table and renders it on every language switch');
+ok(/First function shipped: xyk\.swap/.test(status[1] || '') && /第一個函數已上線：xyk\.swap/.test(status[2] || ''), 'STATUS (en + zh) records the first function');
+ok(/Functions:[^"]*xyk\.swap[^"]*shipped/.test(html), 'ROADMAP marks functions shipped');
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
