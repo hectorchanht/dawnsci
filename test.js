@@ -93,14 +93,65 @@ ok(status[1] && status[1].includes(O.graded().length + ' Grade A'), 'STATUS (en)
 ok(status[2] && status[2].includes(O.graded().length + ' 條 A 級'), 'STATUS (zh) states the real graded count');
 ok(status[1] && status[1].includes(O.REFUSED.length + ' asked-for values explicitly refused'), 'STATUS states the real refused count');
 ok(/END GOAL/.test(html) && /ROADMAP/.test(html), 'founding END GOAL + ROADMAP kept');
+ok(html.includes('npx github:hectorchanht/dawnsci ask') && /CLI: dawnsci ask &lt;quantity&gt;[^"]*shipped/.test(html), 'page shows the CLI install line + ROADMAP marks the CLI shipped');
 ok(/og:image" content="https:\/\/dawnsci\.dawnstudio\.app\/og\.png"/.test(html), 'media card linked');
 const png = fs.readFileSync(path.join(__dirname, 'og.png'));
 ok(png.readUInt32BE(16) === 1200 && png.readUInt32BE(20) === 630, 'og.png is 1200×630');
 
+// --- ask() core: the seam the CLI (and next the MCP server) stands on ---------------------
+const A_KEYS = ['format', 'query', 'grade', 'id', 'symbol', 'quantity', 'value', 'num', 'unit', 'exact', 'uncertainty', 'basis', 'source', 'computed', 'checked', 'page'];
+let a = O.ask('speed of light');
+ok(a.grade === 'A' && a.id === 'c' && a.num === 299792458 && a.unit === 'm/s' && a.exact === true, 'ask "speed of light" → c, Grade A, exact');
+ok(a.format === 'dawnsci.answer/v1' && A_KEYS.every(k => k in a), 'answer carries every v1 field');
+ok(a.source === byId('c').src && a.page.endsWith('#c-c'), 'answer carries its primary source + page link');
+a = O.ask('G');
+ok(a.id === 'g' && a.exact === false && a.uncertainty && /0\.000 15/.test(a.uncertainty.en), 'ask G → measured, with CODATA uncertainty');
+ok(O.ask('gn').id === 'gn' && O.ask('e').id === 'e' && O.ask('光速').id === 'c', 'exact id/symbol and 繁中 queries resolve');
+O.graded().forEach(e => ok(O.ask(e.id).id === e.id, 'every graded entry answerable by id: ' + e.id));
+const R_FORBIDDEN = ['value', 'num', 'unit', 'source'];
+const isRefusal = (r, reason) => r.grade === 'R' && r.reason === reason && r.why && r.why.en && r.why.zh && R_FORBIDDEN.every(k => !(k in r));
+ok(isRefusal(O.ask('hubble'), 'refused') && O.ask('hubble').refused_id === 'hubble', 'ask hubble → R, refused list reason, no value');
+O.REFUSED.forEach(r => ok(isRefusal(O.ask(r.en), 'refused'), 'every refused item refuses by name: ' + r.id));
+ok(isRefusal(O.ask('zzzz-not-a-constant'), 'no-match'), 'nonsense → R no-match, no value');
+ok(isRefusal(O.ask('constant'), 'ambiguous') && O.ask('constant').candidates.length > 1, 'ambiguous → R with candidates, never a picked value');
+ok(isRefusal(O.ask(''), 'empty') && isRefusal(O.ask(null), 'empty'), 'empty question refused');
+
+// --- CLI seam: real process, real exit codes ------------------------------------------------
+const { spawnSync } = require('child_process');
+const cli = (...args) => spawnSync(process.execPath, [path.join(__dirname, 'cli.js'), ...args], { encoding: 'utf8' });
+let r = cli('ask', 'speed of light');
+ok(r.status === 0 && /299 792 458 m\/s/.test(r.stdout) && /Grade A/.test(r.stdout) && /bipm\.org/.test(r.stdout) && /exact/.test(r.stdout), 'cli ask "speed of light": value, unit, exact, grade, source; exit 0');
+r = cli('ask', 'G', '--json');
+let j = null; try { j = JSON.parse(r.stdout); } catch (_) {}
+ok(r.status === 0 && j && j.grade === 'A' && j.id === 'g' && A_KEYS.every(k => k in j), 'cli --json: v1 answer shape; exit 0');
+r = cli('ask', 'hubble');
+ok(r.status === 1 && r.stdout === '' && /^R — refused/.test(r.stderr) && /Hubble tension/.test(r.stderr), 'cli refusal: R + reason on stderr, nothing on stdout; exit 1');
+r = cli('ask', 'zzzz-not-a-constant', '--json');
+try { j = JSON.parse(r.stdout); } catch (_) { j = null; }
+ok(r.status === 1 && j && isRefusal(j, 'no-match'), 'cli --json no-match: R shape without value; exit 1');
+r = cli('ask', 'constant');
+ok(r.status === 3 && /does not pick/.test(r.stderr) && !/\d{3} \d{3}/.test(r.stderr), 'cli ambiguous: exit 3, candidates only, no value');
+ok(cli().status === 2 && cli('ask').status === 2 && cli('frobnicate').status === 2 && cli('ask', 'c', '--lang', 'fr').status === 2 && cli('ask', 'c', '--bogus').status === 2, 'cli usage errors exit 2');
+r = cli('ask', 'c', '--lang', 'zh');
+ok(r.status === 0 && /真空光速/.test(r.stdout) && /A 級/.test(r.stdout), 'cli --lang zh answers in 繁中');
+r = cli('list', '--json');
+try { j = JSON.parse(r.stdout); } catch (_) { j = null; }
+ok(r.status === 0 && j && j.graded.length === O.graded().length && j.refused.length === O.REFUSED.length, 'cli list --json: every graded id + refused list');
+ok(cli('--version').stdout.trim() === require('./package.json').version && cli('--help').status === 0, 'cli --version / --help');
+
+// --- package: npx github:hectorchanht/dawnsci must find the bin -----------------------------
+const pkg = require('./package.json');
+ok(pkg.bin && pkg.bin.dawnsci === 'cli.js' && pkg.files.includes('cli.js') && pkg.files.includes('oracle.js'), 'package.json bin + files ship cli.js and oracle.js');
+ok(pkg.private === true, 'package stays private (GitHub is the one distribution, no registry copy)');
+const cliSrc = fs.readFileSync(path.join(__dirname, 'cli.js'), 'utf8');
+ok(cliSrc.startsWith('#!/usr/bin/env node'), 'cli.js has a node shebang');
+ok((fs.statSync(path.join(__dirname, 'cli.js')).mode & 0o111) !== 0, 'cli.js is executable');
+ok(!/\d\.\d{3,}/.test(cliSrc.replace(/node-version|\d+\.\d+\.\d+/g, '')), 'cli.js holds no numbers of its own (oracle.js is the single owner)');
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
-  for (const f of ['index.html', 'oracle.js']) {
+  for (const f of ['index.html', 'oracle.js', 'cli.js']) {
     const r = await fetch('https://dawnsci.dawnstudio.app/' + (f === 'index.html' ? '' : f) + '?t=' + Date.now());
     const body = Buffer.from(await r.arrayBuffer());
     ok(r.status === 200, 'live ' + f + ' 200');

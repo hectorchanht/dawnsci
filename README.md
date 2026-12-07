@@ -8,7 +8,28 @@ A Dawn Studio project — live at https://dawnsci.dawnstudio.app
 
 - `index.html` — the public page: END GOAL, ROADMAP, STATUS, and the searchable oracle table.
 - `oracle.js` — the single source of every number on the page (25 Grade A entries + the refused list), its rules and its renderer.
-- `test.js` — seam tests: `node test.js` (offline), `node test.js --live` (also checks the deployed files' MD5 against the repo).
+- `cli.js` — the CLI: `dawnsci ask <quantity>`. Formats only; every number comes from `oracle.js`.
+- `package.json` — makes the repo runnable as `npx github:hectorchanht/dawnsci` (private: not published to npm).
+- `test.js` — seam tests: `node test.js` (offline), `node test.js --live` (also checks the deployed `index.html`, `oracle.js`, `cli.js` MD5 against the repo).
+
+## CLI
+
+```sh
+npx github:hectorchanht/dawnsci ask "speed of light"   # value, unit, exact/uncertainty, grade, source
+npx github:hectorchanht/dawnsci ask G --json           # dawnsci.answer/v1 JSON
+npx github:hectorchanht/dawnsci ask hubble             # R — refused, with the reason
+npx github:hectorchanht/dawnsci list                   # every graded id
+```
+
+Exit codes: `0` graded answer · `1` refused or no match · `2` usage error · `3` ambiguous (several graded matches — ask by id; DawnSci never picks one for you).
+
+`--json` emits the source-graded answer format `dawnsci.answer/v1` (roadmap item 4): `grade` is `A` (primary/definitional source), `B` (secondary — reserved, none served yet) or `R` (refused). An `A` answer carries `id, symbol, quantity{en,zh}, value, num, unit, exact, uncertainty, basis{en,zh}, source, computed, checked, page`; an `R` answer carries `reason` (`refused` | `no-match` | `ambiguous` | `empty`) and `why{en,zh}`, plus `refused_id` or `candidates` — and never a value.
+
+Why `npx github:` and not the npm registry: GitHub is already the one place DawnSci is deployed from (a push to `main` deploys the page), so the CLI ships from the same commit with no second copy to drift and no registry account to hold. Cost: the first run needs git and fetches the repo.
+
+The core is `DawnSciOracle.ask(q)` in `oracle.js`; roadmap item 3 (MCP server) wraps the same function.
+
+Bridges: Dawn AI's remedy table names DawnSci as the cure for number hallucination — agents call `dawnsci ask … --json` (MCP next) instead of recalling a constant.
 
 ## Oracle rules
 

@@ -146,10 +146,51 @@
     return shown.length;
   }
 
+  // ask(q): the one answer core shared by the page, the CLI and (next) the MCP server.
+  // Source-graded answer format v1 (roadmap item 4): grade 'A' = primary/definitional source,
+  // 'B' = secondary source (reserved — no B entries are served yet), 'R' = refused.
+  // A refusal never carries a value. Ambiguity is a refusal too: DawnSci does not pick for you.
+  var FORMAT = 'dawnsci.answer/v1';
+  var PAGE = 'https://dawnsci.dawnstudio.app/';
+  function answerOf(e, q) {
+    return {
+      format: FORMAT, query: q, grade: 'A', id: e.id, symbol: e.sym,
+      quantity: { en: e.en, zh: e.zh }, value: e.value, num: e.num, unit: e.unit || '',
+      exact: e.exact, uncertainty: e.exact ? null : { en: e.unc.en, zh: e.unc.zh },
+      basis: { en: e.basis.en, zh: e.basis.zh }, source: e.src || null, computed: !!e.computed,
+      checked: CHECKED, page: PAGE + '#c-' + e.id
+    };
+  }
+  function refusal(q, reason, why, extra) {
+    var r = { format: FORMAT, query: q, grade: 'R', reason: reason, why: why };
+    if (extra) Object.keys(extra).forEach(function (k) { r[k] = extra[k]; });
+    return r;
+  }
+  function ask(q) {
+    q = String(q == null ? '' : q).trim();
+    if (!q) return refusal(q, 'empty', { en: 'No quantity asked.', zh: '未有提問數量。' });
+    var list = graded(), nq = norm(q);
+    var exact = list.filter(function (e) { return norm(e.id) === nq || norm(e.sym) === nq; });
+    if (exact.length === 1) return answerOf(exact[0], q);
+    var hits = list.filter(function (e) { return matches(e, q); });
+    if (hits.length === 1) return answerOf(hits[0], q);
+    if (hits.length > 1) return refusal(q, 'ambiguous', {
+      en: hits.length + ' graded numbers match. DawnSci does not pick one for you — ask by id.',
+      zh: '有 ' + hits.length + ' 條已評級數值符合。DawnSci 唔會代你揀 — 請用 id 再問。'
+    }, { candidates: hits.map(function (e) { return { id: e.id, symbol: e.sym, en: e.en, zh: e.zh }; }) });
+    var ref = REFUSED.filter(function (r) { return refusedProblems(r).length === 0 && matches(r, q); });
+    if (ref.length) return refusal(q, 'refused', { en: ref[0].why.en, zh: ref[0].why.zh },
+      { refused_id: ref[0].id, quantity: { en: ref[0].en, zh: ref[0].zh } });
+    return refusal(q, 'no-match', {
+      en: 'No graded number matches. DawnSci does not guess — if it cannot grade it, it refuses.',
+      zh: '冇已評級數值符合。DawnSci 唔會估 — 評唔到級就拒答。'
+    });
+  }
+
   var api = {
-    ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED,
+    ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED, FORMAT: FORMAT,
     entryProblems: entryProblems, refusedProblems: refusedProblems, graded: graded,
-    matches: matches, isPrimary: isPrimary, render: render
+    matches: matches, isPrimary: isPrimary, render: render, ask: ask
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DawnSciOracle = api;

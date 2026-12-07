@@ -1,0 +1,13 @@
+{
+  "name": "dawnsci",
+  "version": "0.2.0",
+  "description": "Verified numbers, or it says so — CLI over the DawnSci oracle (Grade A sources, explicit refusals).",
+  "private": true,
+  "license": "UNLICENSED",
+  "homepage": "https://dawnsci.dawnstudio.app",
+  "repository": { "type": "git", "url": "https://github.com/hectorchanht/dawnsci.git" },
+  "bin": { "dawnsci": "cli.js" },
+  "files": ["cli.js", "oracle.js"],
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node test.js" }
+}
