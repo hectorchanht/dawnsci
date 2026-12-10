@@ -13,6 +13,8 @@ jobs:
         with:
           node-version: 20
       - run: node test.js
+      - name: Dawn Chrome check (shared header/footer, fetched from dawnstudio.app)
+        run: node scripts/dawn-chrome.mjs check
       - run: npm install --no-save --no-package-lock @modelcontextprotocol/sdk@1
       - run: node mcp-sdk-check.js   # official MCP SDK client vs the server
       - if: github.event_name == 'schedule'
