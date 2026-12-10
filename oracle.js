@@ -190,7 +190,7 @@
   // --- Functions: Grade A pure mathematics you call with inputs (format dawnsci.fn/v1) -------
   // A function entry is Grade A because test.js recomputes it independently (for xyk.swap: Uniswap v2's
   // own integer getAmountIn, in BigInt; for il.loss: LP vs hold value from two xyk.swap pool states; for apy.*:
-  // exact BigInt fractions compounded period by period). Bad input is refused (grade R, reason + why), never guessed or clamped.
+  // exact BigInt fractions compounded period by period; for liq.*: exact BigInt fractions and a price bracket). Bad input is refused (grade R, reason + why), never guessed or clamped.
   var FN_FORMAT = 'dawnsci.fn/v1';
   var XYK_FEES = [0, 0.003]; // 0 = fee off; 0.003 = Uniswap v2's 0.3% swap fee (paid on the amount in)
 
@@ -276,6 +276,58 @@
     return r;
   }
 
+  // liq.health / liq.price — borrowing against a coin. collateral = coins deposited, price = one coin's
+  // price in the debt's unit, debt = amount borrowed, threshold = the loan-to-value (LTV) at which the
+  // lender may sell the collateral (Aave calls it the liquidation threshold; a lender's "margin call at
+  // 83.33% LTV" is threshold 0.8333). value = collateral·price, ltv = debt / value,
+  // health = value·threshold / debt (below 1 → the position can be liquidated, i.e. force-sold),
+  // liqPrice = debt / (collateral·threshold) — the coin price at which health reaches exactly 1.
+  // Refused: any input not a finite number above zero, threshold ≥ 1 (a lender never lets the debt
+  // reach the full collateral value before acting), or a result too large to represent.
+  function liqCheck(name, a, keys) {
+    a = a || {};
+    var inputs = {}; keys.forEach(function (k) { inputs[k] = a[k]; });
+    function no(en, zh) { return { format: FN_FORMAT, fn: name, grade: 'R', reason: 'bad-input', inputs: inputs, why: { en: en, zh: zh } }; }
+    var label = { collateral: ['collateral (coins deposited)', 'collateral（存入幣數）'], debt: ['debt (amount borrowed)', 'debt（借入金額）'],
+                  price: ['price (one coin, in the debt\'s unit)', 'price（每枚幣價，以債務單位計）'], threshold: ['threshold (liquidation LTV, 0.8333 = 83.33%)', 'threshold（清算 LTV，0.8333 = 83.33%）'] };
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i], v = a[k];
+      if (!(typeof v === 'number' && isFinite(v) && v > 0)) return { bad: no(label[k][0] + ' must be a finite number above zero.', label[k][1] + ' 必須係大於零嘅有限數字。') };
+    }
+    if (!(a.threshold < 1)) return { bad: no('threshold must be below 1: a lender acts before the debt reaches the whole collateral value.', 'threshold 必須少於 1：貸方會喺債務追上全部抵押品價值之前出手。') };
+    return { inputs: inputs, no: no };
+  }
+  function liqHealth(a) {
+    var c = liqCheck('liq.health', a, ['collateral', 'price', 'debt', 'threshold']);
+    if (c.bad) return c.bad;
+    var value = a.collateral * a.price, health = value * a.threshold / a.debt, ltv = a.debt / value;
+    if (!(isFinite(value) && isFinite(health) && isFinite(ltv) && health > 0 && ltv > 0)) return c.no('The result is too large or too small to represent as a number.', '結果太大或太細，無法以數字表示。');
+    return {
+      format: FN_FORMAT, fn: 'liq.health', grade: 'A', inputs: c.inputs,
+      value: value, ltv: ltv, health: health, liquidatable: health < 1,
+      basis: { en: 'Mathematics: health = collateral·price·threshold / debt, recomputed by test.js with exact BigInt fractions', zh: '數學：health = collateral·price·threshold / debt，由 test.js 以精確 BigInt 分數重新計算' },
+      checked: CHECKED, page: PAGE + '#f-liq-health'
+    };
+  }
+  function liqPrice(a) {
+    var hasP = !!a && a.price !== undefined;
+    var c = liqCheck('liq.price', a, hasP ? ['collateral', 'debt', 'threshold', 'price'] : ['collateral', 'debt', 'threshold']);
+    if (c.bad) return c.bad;
+    var lp = a.debt / (a.collateral * a.threshold);
+    if (!(isFinite(lp) && lp > 0)) return c.no('The result is too large or too small to represent as a number.', '結果太大或太細，無法以數字表示。');
+    var r = {
+      format: FN_FORMAT, fn: 'liq.price', grade: 'A', inputs: c.inputs, liqPrice: lp,
+      basis: { en: 'Mathematics: liqPrice = debt / (collateral·threshold), where health reaches 1; recomputed by test.js with exact BigInt fractions and a price bracket', zh: '數學：liqPrice = debt / (collateral·threshold)，即 health 跌到 1 嘅價；由 test.js 以精確 BigInt 分數及價格區間重新計算' },
+      checked: CHECKED, page: PAGE + '#f-liq-price'
+    };
+    if (hasP) {
+      var h = liqHealth({ collateral: a.collateral, price: a.price, debt: a.debt, threshold: a.threshold });
+      if (h.grade !== 'A') { h.fn = 'liq.price'; h.inputs = c.inputs; return h; }
+      r.drop = 1 - lp / a.price; r.health = h.health; r.ltv = h.ltv; r.liquidatable = h.liquidatable;
+    }
+    return r;
+  }
+
   var n2 = function (v) { return v.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
   var FUNCTIONS = [
     { id: 'xyk.swap', en: 'Constant-product swap (x·y = k): take some X out, see what you pay', zh: '恆定乘積兌換（x·y = k）：取出一啲 X，睇你要付幾多',
@@ -312,6 +364,24 @@
         var p = function (v) { return (v * 100).toFixed(2) + '%'; };
         return L === 'zh' ? '例：APR ' + p(ex.apr) + '，每年 ' + ex.n + ' 期 → APY ' + p(r.apy)
                           : 'Example: APR ' + p(ex.apr) + ', ' + ex.n + ' periods a year → APY ' + p(r.apy);
+      } },
+    { id: 'liq.price', en: 'Leverage liquidation: the coin price at which a loan against it can be force-sold', zh: '槓桿清算：抵押幣跌到幾多，貸款就可被強制平倉',
+      signature: 'liq.price({ collateral, debt, threshold, price? }) → { liqPrice, drop, health, ltv, liquidatable }',
+      basis: { en: 'Mathematics, recomputed by test.js with exact BigInt fractions and a price bracket (health < 1 just below, ≥ 1 at the price)', zh: '數學，由 test.js 以精確 BigInt 分數及價格區間核對（略低於此價 health < 1，此價 ≥ 1）' },
+      fn: liqPrice, example: { collateral: 1, debt: 7000, threshold: 0.8, price: 10000 },
+      eg: function (r, ex, L) {
+        var p = function (v) { return (v * 100).toFixed(2) + '%'; };
+        return L === 'zh' ? '例：1 枚幣（每枚 ' + n2(ex.price) + '）借 ' + n2(ex.debt) + '，清算 LTV ' + p(ex.threshold) + ' → 跌到 ' + n2(r.liqPrice) + '（跌 ' + p(r.drop) + '）即可被清算'
+                          : 'Example: 1 coin at ' + n2(ex.price) + ', borrow ' + n2(ex.debt) + ', liquidation LTV ' + p(ex.threshold) + ' → liquidatable at ' + n2(r.liqPrice) + ' (a ' + p(r.drop) + ' drop)';
+      } },
+    { id: 'liq.health', en: 'Health factor: how far a loan against a coin is from liquidation (below 1 = liquidatable)', zh: '健康系數：以幣抵押嘅貸款距離清算有幾遠（低於 1 即可被清算）',
+      signature: 'liq.health({ collateral, price, debt, threshold }) → { value, ltv, health, liquidatable }',
+      basis: { en: 'Mathematics: collateral·price·threshold / debt, recomputed by test.js with exact BigInt fractions', zh: '數學：collateral·price·threshold / debt，由 test.js 以精確 BigInt 分數重新計算' },
+      fn: liqHealth, example: { collateral: 1, price: 10000, debt: 7000, threshold: 0.8 },
+      eg: function (r, ex, L) {
+        var p = function (v) { return (v * 100).toFixed(2) + '%'; };
+        return L === 'zh' ? '例：抵押值 ' + n2(r.value) + '、借 ' + n2(ex.debt) + ' → LTV ' + p(r.ltv) + '，health ' + r.health.toFixed(2)
+                          : 'Example: collateral worth ' + n2(r.value) + ', borrow ' + n2(ex.debt) + ' → LTV ' + p(r.ltv) + ', health ' + r.health.toFixed(2);
       } }
   ];
   function fn(id) { var f = FUNCTIONS.filter(function (d) { return d.id === id; })[0]; return f ? f.fn : null; }
@@ -334,7 +404,7 @@
     ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED, FORMAT: FORMAT,
     entryProblems: entryProblems, refusedProblems: refusedProblems, graded: graded,
     matches: matches, isPrimary: isPrimary, render: render, ask: ask,
-    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, apy: { fromRate: apyFromRate, fromApr: apyFromApr }, APY_MAX_N: APY_MAX_N, renderFunctions: renderFunctions
+    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, apy: { fromRate: apyFromRate, fromApr: apyFromApr }, liq: { price: liqPrice, health: liqHealth }, APY_MAX_N: APY_MAX_N, renderFunctions: renderFunctions
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DawnSciOracle = api;

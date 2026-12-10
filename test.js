@@ -445,12 +445,63 @@ ok(APY.fromApr({ apr: 0.12, n: 12 }).fn === 'apy.fromApr' && APY.fromApr({ apr: 
   ok(r.grade === 'R' && r.reason === 'bad-input' && r.fn === 'apy.fromApr' && r.why.en && r.why.zh && !('apy' in r), 'apy.fromApr refuses bad input with a reason and no number: ' + JSON.stringify(a));
 });
 const fdoc3 = { getElementById: id => id === 'fnRows' ? (fdoc3.el = fdoc3.el || { innerHTML: '' }) : null };
-ok(O.renderFunctions(fdoc3, 'en') === 4 && fdoc3.el.innerHTML.includes('id="f-apy-fromRate"') && fdoc3.el.innerHTML.includes('id="f-apy-fromApr"') && fdoc3.el.innerHTML.includes('APY 12.68%'), 'page renders apy.fromRate and apy.fromApr with worked examples computed by the functions');
+ok(O.renderFunctions(fdoc3, 'en') === O.FUNCTIONS.length && fdoc3.el.innerHTML.includes('id="f-apy-fromRate"') && fdoc3.el.innerHTML.includes('id="f-apy-fromApr"') && fdoc3.el.innerHTML.includes('APY 12.68%'), 'page renders apy.fromRate and apy.fromApr with worked examples computed by the functions');
 O.renderFunctions(fdoc3, 'zh');
 ok(fdoc3.el.innerHTML.includes('複利') && fdoc3.el.innerHTML.includes('APY 12.68%'), 'apy functions render in 繁中');
 ok(/Third function shipped: apy\.fromRate/.test(status[1] || '') && /第三個函數已上線：apy\.fromRate/.test(status[2] || ''), 'STATUS (en + zh) records apy.fromRate / apy.fromApr');
 ok(/Functions:[^"]*apy\.fromRate[^"]*shipped/.test(html), 'ROADMAP lists apy.fromRate as shipped');
 ok(/apy\.fromRate/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /apy\.fromRate/.test(llms) && /apy\.fromApr/.test(llms), 'README and llms.txt document apy.fromRate / apy.fromApr');
+
+// --- functions: liq.price / liq.health, recomputed with exact BigInt fractions and a price bracket --------
+// Independent check: every input is a decimal written as an exact fraction (frac above). health ≥ 1 is
+// decided exactly as collateral·price·threshold ≥ debt in BigInt cross-multiplication, with no division.
+// liqPrice must equal debt / (collateral·threshold) as an exact fraction, and the price bracket must hold:
+// a hair below liqPrice the exact health is under 1, a hair above it is over 1.
+const LIQ = O.liq || {};
+ok(typeof LIQ.price === 'function' && typeof LIQ.health === 'function' && O.fn('liq.price') === LIQ.price && O.fn('liq.health') === LIQ.health, 'oracle.js exports liq.price and liq.health (and via fn())');
+function fmul(...fs) { return fs.reduce(([a, b], [c, d]) => [a * c, b * d], [1n, 1n]); }
+function healthAtLeast1(C, P, D, T) { const [n, d] = fmul(frac(C), frac(P), frac(T)), [dn, dd] = frac(D); return n * dd >= dn * d; }
+const plain = v => { const t = String(v); return /e/i.test(t) ? v.toFixed(12) : t; };
+[[1, 7000, 0.8333, 10000], [1, 7000, 0.8, 10000], [10, 20000, 0.825, 3000], [2.5, 100000, 0.75, 60000], [0.37, 123.45, 0.9, 777.7],
+ [100, 1, 0.5, 0.05], [3, 5000, 0.8333, 2500], [1, 5000, 0.8333, 10000], [1, 3000, 0.8333, 10000], [1000, 1234567, 0.86, 2000]].forEach(([C, D, T, P]) => {
+  const a = LIQ.price({ collateral: C, debt: D, threshold: T, price: P });
+  const [cn, cd] = frac(C), [dn, dd] = frac(D), [tn, td] = frac(T);
+  const exact = bigRatio(dn * cd * td, dd * cn * tn); // D / (C·T)
+  ok(a.grade === 'A' && rel(a.liqPrice, exact) < 1e-14, `liq.price == exact BigInt D/(C·T): C=${C}, D=${D}, T=${T} → ${a.liqPrice} vs ${exact}`);
+  ok(!healthAtLeast1(C, plain(a.liqPrice * (1 - 1e-9)), D, T) && healthAtLeast1(C, plain(a.liqPrice * (1 + 1e-9)), D, T), `liq.price bracket: exact health < 1 just below ${a.liqPrice}, ≥ 1 just above (C=${C}, D=${D}, T=${T})`);
+  ok(a.liquidatable === !healthAtLeast1(C, P, D, T), `liq.price liquidatable flag matches the exact health at price ${P} (C=${C}, D=${D}, T=${T})`);
+  const h = LIQ.health({ collateral: C, price: P, debt: D, threshold: T }), [pn, pd] = frac(P);
+  ok(h.grade === 'A' && rel(h.health, bigRatio(cn * pn * tn * dd, cd * pd * td * dn)) < 1e-14 && rel(h.ltv, bigRatio(dn * cd * pd, dd * cn * pn)) < 1e-14 && rel(h.value, bigRatio(cn * pn, cd * pd)) < 1e-14,
+    `liq.health health / ltv / value == exact BigInt fractions (C=${C}, P=${P}, D=${D}, T=${T})`);
+  ok(rel(a.health, h.health) < 1e-15 && rel(a.ltv, h.ltv) < 1e-15 && Math.abs(a.drop - (1 - a.liqPrice / P)) < 1e-15, 'liq.price with a price agrees with liq.health and reports the drop to liqPrice');
+});
+// Salt Lending Form 10 (sec.gov, 2021): loans originate below 70% LTV, margin call at 83.33% LTV → a 16% fall.
+const salt = LIQ.price({ collateral: 1, debt: 7000, threshold: 0.8333, price: 10000 });
+ok((salt.drop * 100).toFixed(1) === '16.0' && Math.round(salt.liqPrice) === 8400 && salt.health.toFixed(2) === '1.19', 'liq.price: borrow at 70% LTV, margin call at 83.33% → liquidatable after a 16.0% fall (10,000 → 8,400), health 1.19 at the start');
+ok(LIQ.health({ collateral: 1, price: 8000, debt: 7000, threshold: 0.8333 }).liquidatable === true && LIQ.health({ collateral: 1, price: 9000, debt: 7000, threshold: 0.8333 }).liquidatable === false, 'liq.health: below liqPrice the position is liquidatable, above it is not');
+ok(LIQ.price({ collateral: 1, debt: 7000, threshold: 0.8 }).drop === undefined && LIQ.price({ collateral: 1, debt: 7000, threshold: 0.8 }).liqPrice === 8750, 'liq.price without a current price gives liqPrice only');
+const wl = LIQ.price({ collateral: 1, debt: 7000, threshold: 0.8 });
+ok(wl.format === 'dawnsci.fn/v1' && wl.fn === 'liq.price' && wl.basis.en && wl.basis.zh && wl.page.endsWith('#f-liq-price') && wl.checked === O.CHECKED, 'liq.price answer carries format, basis (EN + 繁中) and page link');
+ok(LIQ.health({ collateral: 1, price: 1, debt: 1, threshold: 0.5 }).page.endsWith('#f-liq-health'), 'liq.health answer links its own row');
+[{ collateral: 0, debt: 1, threshold: 0.8 }, { collateral: -1, debt: 1, threshold: 0.8 }, { collateral: 1, debt: 0, threshold: 0.8 }, { collateral: 1, debt: 1, threshold: 0 },
+ { collateral: 1, debt: 1, threshold: 1 }, { collateral: 1, debt: 1, threshold: 1.2 }, { collateral: NaN, debt: 1, threshold: 0.8 }, { collateral: 1, debt: Infinity, threshold: 0.8 },
+ { collateral: '1', debt: 1, threshold: 0.8 }, { collateral: 1, debt: 1, threshold: 0.8, price: 0 }, { collateral: 1, debt: 1, threshold: 0.8, price: -5 }, { collateral: 1, debt: 1, threshold: 0.8, price: '10' },
+ { collateral: 1e-300, debt: 1e300, threshold: 0.5 }, { debt: 1, threshold: 0.8 }, {}, null, undefined].forEach(a => {
+  const r = LIQ.price(a);
+  ok(r.grade === 'R' && r.reason === 'bad-input' && r.fn === 'liq.price' && r.why.en && r.why.zh && !('liqPrice' in r) && !('drop' in r), 'liq.price refuses bad input with a reason and no number: ' + JSON.stringify(a));
+});
+[{ collateral: 1, price: 0, debt: 1, threshold: 0.8 }, { collateral: 1, price: 1, debt: 1, threshold: 1 }, { collateral: 1, price: 1, debt: -1, threshold: 0.8 }, { collateral: 1e300, price: 1e300, debt: 1, threshold: 0.8 },
+ { collateral: 1, price: 1, debt: 1 }, {}, null].forEach(a => {
+  const r = LIQ.health(a);
+  ok(r.grade === 'R' && r.reason === 'bad-input' && r.fn === 'liq.health' && r.why.en && r.why.zh && !('health' in r) && !('ltv' in r), 'liq.health refuses bad input with a reason and no number: ' + JSON.stringify(a));
+});
+const fdoc4 = { getElementById: id => id === 'fnRows' ? (fdoc4.el = fdoc4.el || { innerHTML: '' }) : null };
+ok(O.renderFunctions(fdoc4, 'en') === O.FUNCTIONS.length && O.FUNCTIONS.length === 6 && fdoc4.el.innerHTML.includes('id="f-liq-price"') && fdoc4.el.innerHTML.includes('id="f-liq-health"') && fdoc4.el.innerHTML.includes('liquidatable at 8,750') && fdoc4.el.innerHTML.includes('a 12.50% drop'), 'page renders liq.price and liq.health with worked examples computed by the functions');
+O.renderFunctions(fdoc4, 'zh');
+ok(fdoc4.el.innerHTML.includes('槓桿清算') && fdoc4.el.innerHTML.includes('跌 12.50%'), 'liq functions render in 繁中');
+ok(/Fourth function shipped: liq\.price/.test(status[1] || '') && /第四個函數已上線：liq\.price/.test(status[2] || ''), 'STATUS (en + zh) records liq.price / liq.health');
+ok(/Functions:[^"]*liq\.price[^"]*shipped/.test(html), 'ROADMAP lists liq.price as shipped');
+ok(/liq\.price/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /liq\.price/.test(llms) && /liq\.health/.test(llms), 'README and llms.txt document liq.price / liq.health');
 
 // --- live -------------------------------------------------------------------------------
 async function live() {
