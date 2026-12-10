@@ -191,7 +191,8 @@
   // A function entry is Grade A because test.js recomputes it independently (for xyk.swap: Uniswap v2's
   // own integer getAmountIn, in BigInt; for il.loss: LP vs hold value from two xyk.swap pool states; for apy.*:
   // exact BigInt fractions compounded period by period; for liq.*: exact BigInt fractions and a price bracket; for
-  // rug.pull: exact BigInt fractions, and the dump replayed through xyk.swap). Bad input is refused (grade R, reason + why), never guessed or clamped.
+  // rug.pull: exact BigInt fractions, and the dump replayed through xyk.swap; for bridge.drain: exact BigInt fractions and a
+  // first-come redemption run). Bad input is refused (grade R, reason + why), never guessed or clamped.
   var FN_FORMAT = 'dawnsci.fn/v1';
   var XYK_FEES = [0, 0.003]; // 0 = fee off; 0.003 = Uniswap v2's 0.3% swap fee (paid on the amount in)
 
@@ -360,6 +361,37 @@
     };
   }
 
+  // bridge.drain — a lock-and-mint bridge after a hack. The bridge holds `locked` real coins in its vault on one
+  // chain, while `wrapped` copies (wETH and the like) circulate on another, each meant to be redeemable for one
+  // coin. A hack does one or both of: mint `minted` copies with no coin locked behind them, or take `drained`
+  // coins out of the vault. lockedAfter = locked − drained, wrappedAfter = wrapped + minted;
+  // backingBefore = locked / wrapped, backing = lockedAfter / wrappedAfter (coins behind each copy);
+  // redeem = min(1, backing) is what one copy can claim if the vault pays every holder pro rata;
+  // haircut = 1 − redeem; shortfall = max(0, wrappedAfter − lockedAfter) coins are missing — paid first come,
+  // first served at 1:1, the last `shortfall` copies get nothing (unpaid = shortfall / wrappedAfter = haircut).
+  // Refused: locked, minted, drained not finite numbers at or above zero, wrapped not above zero, drained above
+  // locked (a vault cannot lose more than it holds), or a result too large or small to represent.
+  function bridgeDrain(a) {
+    a = a || {};
+    var L0 = a.locked, W0 = a.wrapped, m = a.minted == null ? 0 : a.minted, d = a.drained == null ? 0 : a.drained;
+    var inputs = { locked: L0, wrapped: W0, minted: m, drained: d };
+    function no(en, zh) { return { format: FN_FORMAT, fn: 'bridge.drain', grade: 'R', reason: 'bad-input', inputs: inputs, why: { en: en, zh: zh } }; }
+    if (![L0, W0, m, d].every(function (n) { return typeof n === 'number' && isFinite(n); })) return no('locked, wrapped, minted and drained must be finite numbers.', 'locked、wrapped、minted 同 drained 必須係有限數字。');
+    if (!(L0 >= 0 && m >= 0 && d >= 0)) return no('locked, minted and drained cannot be below zero.', 'locked、minted 同 drained 唔可以低於零。');
+    if (!(W0 > 0)) return no('wrapped must be above zero: with no copies out there is nothing to back.', 'wrapped 必須大於零：冇副本流通就冇嘢要支持。');
+    if (d > L0) return no('drained cannot be more than locked: a vault cannot lose more coins than it holds.', 'drained 唔可以多過 locked：金庫唔可以失去多過佢持有嘅幣。');
+    var L1 = L0 - d, W1 = W0 + m, bb = L0 / W0, b = L1 / W1;
+    if (![L1, W1, bb, b].every(function (n) { return isFinite(n) && n >= 0; }) || !(W1 > 0) || (L1 > 0 && b === 0) || (L0 > 0 && bb === 0)) return no('The result is too large or too small to represent as a number.', '結果太大或太細，無法以數字表示。');
+    var redeem = Math.min(1, b), short = Math.max(0, W1 - L1);
+    return {
+      format: FN_FORMAT, fn: 'bridge.drain', grade: 'A', inputs: inputs,
+      lockedAfter: L1, wrappedAfter: W1, backingBefore: bb, backing: b, redeem: redeem, haircut: 1 - redeem,
+      shortfall: short, unpaid: short / W1,
+      basis: { en: 'Mathematics: backing = (locked − drained) / (wrapped + minted), redeem = min(1, backing); recomputed by test.js with exact BigInt fractions and a first-come redemption run', zh: '數學：backing = (locked − drained) / (wrapped + minted)，redeem = min(1, backing)；由 test.js 以精確 BigInt 分數重新計算，並逐個先到先得贖回核對' },
+      checked: CHECKED, page: PAGE + '#f-bridge-drain'
+    };
+  }
+
   var n2 = function (v) { return v.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
   var FUNCTIONS = [
     { id: 'xyk.swap', en: 'Constant-product swap (x·y = k): take some X out, see what you pay', zh: '恆定乘積兌換（x·y = k）：取出一啲 X，睇你要付幾多',
@@ -423,6 +455,15 @@
         var p = function (v) { return (v * 100).toFixed(2) + '%'; };
         return L === 'zh' ? '例：pool 有 ' + n2(ex.x) + ' 代幣 / ' + n2(ex.y) + ' 幣，抽走 ' + p(ex.share) + ' 再倒貨 → 攞走 ' + n2(r.gotY) + ' 幣，價跌 ' + p(r.drop) + '，pool 剩 ' + p(r.left)
                           : 'Example: a pool of ' + n2(ex.x) + ' tokens / ' + n2(ex.y) + ' coin, pull ' + p(ex.share) + ' and dump → takes ' + n2(r.gotY) + ' coin, price falls ' + p(r.drop) + ', ' + p(r.left) + ' of the coin left'
+      } },
+    { id: 'bridge.drain', en: 'Bridge hack: copies minted without coins, or coins taken from the vault — what each wrapped token can still redeem', zh: '跨鏈橋被盜：無幣支持咁鑄出副本，或者金庫嘅幣被提走——每個 wrapped 代幣仲贖得返幾多',
+      signature: 'bridge.drain({ locked, wrapped, minted, drained }) → { lockedAfter, wrappedAfter, backingBefore, backing, redeem, haircut, shortfall, unpaid }',
+      basis: { en: 'Mathematics, recomputed by test.js with exact BigInt fractions and a first-come redemption run (backing = (locked − drained) / (wrapped + minted))', zh: '數學，由 test.js 以精確 BigInt 分數重新計算，並逐個先到先得贖回核對（backing = (locked − drained) / (wrapped + minted)）' },
+      fn: bridgeDrain, example: { locked: 360000, wrapped: 360000, minted: 120000, drained: 0 },
+      eg: function (r, ex, L) {
+        var p = function (v) { return (v * 100).toFixed(2) + '%'; };
+        return L === 'zh' ? '例：金庫 ' + n2(ex.locked) + ' 幣支持 ' + n2(ex.wrapped) + ' 副本，再無幣鑄出 ' + n2(ex.minted) + ' → 每個副本只贖到 ' + n2(r.redeem) + ' 幣（backing ' + p(r.backing) + '），欠 ' + n2(r.shortfall) + ' 幣'
+                          : 'Example: a vault of ' + n2(ex.locked) + ' coins behind ' + n2(ex.wrapped) + ' copies, then ' + n2(ex.minted) + ' minted with nothing behind them → each copy redeems ' + n2(r.redeem) + ' coin (backing ' + p(r.backing) + '), ' + n2(r.shortfall) + ' coins short';
       } }
   ];
   function fn(id) { var f = FUNCTIONS.filter(function (d) { return d.id === id; })[0]; return f ? f.fn : null; }
@@ -445,7 +486,7 @@
     ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED, FORMAT: FORMAT,
     entryProblems: entryProblems, refusedProblems: refusedProblems, graded: graded,
     matches: matches, isPrimary: isPrimary, render: render, ask: ask,
-    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, apy: { fromRate: apyFromRate, fromApr: apyFromApr }, liq: { price: liqPrice, health: liqHealth }, rug: { pull: rugPull }, APY_MAX_N: APY_MAX_N, renderFunctions: renderFunctions
+    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, apy: { fromRate: apyFromRate, fromApr: apyFromApr }, liq: { price: liqPrice, health: liqHealth }, rug: { pull: rugPull }, bridge: { drain: bridgeDrain }, APY_MAX_N: APY_MAX_N, renderFunctions: renderFunctions
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DawnSciOracle = api;

@@ -539,12 +539,61 @@ ok(wr.format === 'dawnsci.fn/v1' && wr.fn === 'rug.pull' && wr.basis.en && wr.ba
   ok(r.grade === 'R' && r.reason === 'bad-input' && r.fn === 'rug.pull' && r.why.en && r.why.zh && !('gotY' in r) && !('drop' in r), 'rug.pull refuses bad input with a reason and no number: ' + JSON.stringify(a));
 });
 const fdoc5 = { getElementById: id => id === 'fnRows' ? (fdoc5.el = fdoc5.el || { innerHTML: '' }) : null };
-ok(O.renderFunctions(fdoc5, 'en') === O.FUNCTIONS.length && O.FUNCTIONS.length === 7 && fdoc5.el.innerHTML.includes('id="f-rug-pull"') && fdoc5.el.innerHTML.includes('takes 19 coin, price falls 19.00%, 81.00% of the coin left'), 'page renders rug.pull with a worked example computed by the function');
+ok(O.renderFunctions(fdoc5, 'en') === O.FUNCTIONS.length && O.FUNCTIONS.length >= 7 && fdoc5.el.innerHTML.includes('id="f-rug-pull"') && fdoc5.el.innerHTML.includes('takes 19 coin, price falls 19.00%, 81.00% of the coin left'), 'page renders rug.pull with a worked example computed by the function');
 O.renderFunctions(fdoc5, 'zh');
 ok(fdoc5.el.innerHTML.includes('Rug pull：內部人') && fdoc5.el.innerHTML.includes('價跌 19.00%'), 'rug.pull renders in 繁中');
 ok(/Fifth function shipped: rug\.pull/.test(status[1] || '') && /第五個函數已上線：rug\.pull/.test(status[2] || ''), 'STATUS (en + zh) records rug.pull');
 ok(/Functions:[^"]*rug\.pull[^"]*shipped/.test(html), 'ROADMAP lists rug.pull as shipped');
 ok(/rug\.pull/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /rug\.pull/.test(llms), 'README and llms.txt document rug.pull');
+
+// --- functions: bridge.drain, recomputed with exact BigInt fractions and a first-come redemption run ---
+// Independent check 1: every input as an exact fraction; backing = (locked − drained) / (wrapped + minted) and
+// the shortfall done in BigInt rationals, no float until the end. Independent check 2: a run where holders redeem
+// one copy at a time at 1:1 until the vault cannot pay a whole coin — the copies paid in full must equal what
+// bridge.drain says is not unpaid. Check 3: a mint of m and a drain of m leave the same shortfall.
+const BR = O.bridge || {};
+ok(typeof BR.drain === 'function' && O.fn('bridge.drain') === BR.drain, 'oracle.js exports bridge.drain (and via fn())');
+const QB = { sub: ([a, b], [c, d]) => [a * d - c * b, b * d], add: ([a, b], [c, d]) => [a * d + c * b, b * d], div: ([a, b], [c, d]) => [a * d, b * c] };
+const qfb = ([n, d]) => n === 0n ? 0 : (n > 0n ? bigRatio(n, d) : -bigRatio(-n, d));
+[[360000, 360000, 120000, 0], [360000, 360000, 0, 120000], [100, 100, 0, 0], [93750.5, 120000, 26250, 0], [1000, 800, 50, 300], [0.003, 7, 0.5, 0.001], [5, 5, 0, 5], [2000000, 1500000, 0, 0], [12345.678, 12345.678, 120000, 0]].forEach(([l, w, m, d]) => {
+  const r = BR.drain({ locked: l, wrapped: w, minted: m, drained: d });
+  const L1 = QB.sub(frac(l), frac(d)), W1 = QB.add(frac(w), frac(m)), b = QB.div(L1, W1), bb = QB.div(frac(l), frac(w));
+  const sh = QB.sub(W1, L1), shPos = sh[0] * sh[1] > 0n, under = b[0] < b[1];
+  ok(r.grade === 'A' && (qfb(L1) === 0 ? r.lockedAfter === 0 : rel(r.lockedAfter, qfb(L1)) < 1e-14) && rel(r.wrappedAfter, qfb(W1)) < 1e-14 && rel(r.backingBefore, qfb(bb)) < 1e-14 &&
+    (qfb(b) === 0 ? r.backing === 0 : rel(r.backing, qfb(b)) < 1e-14) && (under ? (qfb(b) === 0 ? r.redeem === 0 : rel(r.redeem, qfb(b)) < 1e-14) : r.redeem === 1) &&
+    (shPos ? rel(r.shortfall, qfb(sh)) < 1e-12 : r.shortfall === 0) && Math.abs(r.haircut - (1 - r.redeem)) < 1e-15 && Math.abs(r.unpaid - r.shortfall / r.wrappedAfter) < 1e-15,
+    `bridge.drain == exact BigInt backing: locked=${l} wrapped=${w} minted=${m} drained=${d} → backing ${r.backing}, redeem ${r.redeem}, shortfall ${r.shortfall}`);
+});
+// First-come run on whole numbers: pay 1 coin per copy until the vault runs dry.
+[[30, 30, 10, 0], [30, 30, 0, 10], [7, 10, 3, 2], [50, 40, 0, 0], [0, 5, 0, 0], [12, 12, 0, 12]].forEach(([l, w, m, d]) => {
+  const r = BR.drain({ locked: l, wrapped: w, minted: m, drained: d });
+  let vault = l - d, paid = 0; for (let i = 0; i < w + m; i++) { if (vault >= 1) { vault -= 1; paid++; } }
+  ok(r.grade === 'A' && paid === r.wrappedAfter - r.shortfall && (w + m - paid) / (w + m) === r.unpaid, `bridge.drain first-come run: ${paid} of ${w + m} copies paid in full = wrappedAfter − shortfall (locked ${l}, minted ${m}, drained ${d})`);
+});
+[[360000, 120000], [10, 3], [1e6, 999999]].forEach(([v, k]) => {
+  const a = BR.drain({ locked: v, wrapped: v, minted: k }), b = BR.drain({ locked: v, wrapped: v, drained: k });
+  ok(a.shortfall === k && b.shortfall === k && a.backing < 1 && b.backing < 1 && rel(a.backing, v / (v + k)) < 1e-15 && rel(b.backing, (v - k) / v) < 1e-15, 'bridge.drain: minting ' + k + ' unbacked copies and draining ' + k + ' coins both leave ' + k + ' coins short (vault ' + v + ')');
+});
+// The Wormhole hack as ethereum.org prints it: 120k wETH ($325 million) stolen. A vault of 360,000 ETH behind
+// 360,000 wETH (an illustration), then 120,000 copies with nothing behind them → backing 75%, 120,000 ETH short.
+const wh = BR.drain({ locked: 360000, wrapped: 360000, minted: 120000 });
+ok(wh.backing === 0.75 && wh.redeem === 0.75 && wh.haircut === 0.25 && wh.shortfall === 120000 && wh.wrappedAfter === 480000 && wh.backingBefore === 1, 'bridge.drain on a 360,000 ETH vault after 120,000 unbacked wETH: each wETH redeems 0.75 ETH, 120,000 ETH short');
+const wd = BR.drain({ locked: 10, wrapped: 10 });
+ok(wd.format === 'dawnsci.fn/v1' && wd.fn === 'bridge.drain' && wd.basis.en && wd.basis.zh && wd.page.endsWith('#f-bridge-drain') && wd.checked === O.CHECKED && wd.inputs.minted === 0 && wd.inputs.drained === 0 && wd.backing === 1 && wd.shortfall === 0, 'bridge.drain answer carries format, basis (EN + 繁中), page link, minted / drained defaulting to 0');
+ok(BR.drain({ locked: 150, wrapped: 100 }).redeem === 1 && BR.drain({ locked: 150, wrapped: 100 }).backing === 1.5, 'bridge.drain: an over-backed bridge still redeems at most 1 coin per copy');
+[{ locked: -1, wrapped: 1 }, { locked: 1, wrapped: 0 }, { locked: 1, wrapped: -5 }, { locked: 1, wrapped: 1, minted: -1 }, { locked: 1, wrapped: 1, drained: -1 }, { locked: 1, wrapped: 1, drained: 2 },
+ { locked: NaN, wrapped: 1 }, { locked: 1, wrapped: Infinity }, { locked: '1', wrapped: 1 }, { locked: 1, wrapped: 1, minted: '0' }, { locked: 1, wrapped: 1, minted: Infinity },
+ { locked: 1e308, wrapped: 1e-308 }, { locked: 1 }, {}, null, undefined].forEach(a => {
+  const r = BR.drain(a);
+  ok(r.grade === 'R' && r.reason === 'bad-input' && r.fn === 'bridge.drain' && r.why.en && r.why.zh && !('backing' in r) && !('redeem' in r), 'bridge.drain refuses bad input with a reason and no number: ' + JSON.stringify(a));
+});
+const fdoc6 = { getElementById: id => id === 'fnRows' ? (fdoc6.el = fdoc6.el || { innerHTML: '' }) : null };
+ok(O.renderFunctions(fdoc6, 'en') === O.FUNCTIONS.length && O.FUNCTIONS.length === 8 && fdoc6.el.innerHTML.includes('id="f-bridge-drain"') && fdoc6.el.innerHTML.includes('each copy redeems 0.75 coin (backing 75.00%), 120,000 coins short'), 'page renders bridge.drain with a worked example computed by the function');
+O.renderFunctions(fdoc6, 'zh');
+ok(fdoc6.el.innerHTML.includes('跨鏈橋被盜') && fdoc6.el.innerHTML.includes('每個副本只贖到 0.75 幣'), 'bridge.drain renders in 繁中');
+ok(/Sixth function shipped: bridge\.drain/.test(status[1] || '') && /第六個函數已上線：bridge\.drain/.test(status[2] || ''), 'STATUS (en + zh) records bridge.drain');
+ok(/Functions:[^"]*bridge\.drain[^"]*shipped/.test(html) && /DawnSciOracle\.bridge\.drain\(…\)/.test(html), 'ROADMAP lists bridge.drain as shipped; the Functions intro names it');
+ok(/bridge\.drain/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /bridge\.drain/.test(llms) && /#trap-bridge/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')), 'README and llms.txt document bridge.drain (README names the OpenDeFi lesson it feeds)');
 
 // --- live -------------------------------------------------------------------------------
 async function live() {
