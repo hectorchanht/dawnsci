@@ -243,7 +243,7 @@ ok(llms.includes('npx -y github:hectorchanht/dawnsci mcp') && llms.includes('daw
 // --- functions: xyk.swap is recomputed, not trusted ------------------------------------------
 // Independent check: Uniswap v2's own getAmountIn (UniswapV2Library.sol), in integers (BigInt),
 // with ETH at 18 decimals and USDC at 6. The float function must agree within on-chain rounding (≤ 2 USDC base units).
-const S = O.xyk && O.xyk.swap;
+const S = O.xyk && O.xyk.swap, S_SWAP = S;
 ok(typeof S === 'function' && O.fn('xyk.swap') === S, 'oracle.js exports xyk.swap (DawnSciOracle.xyk.swap and fn("xyk.swap"))');
 function v2AmountIn(amountOut, reserveIn, reserveOut, feeOn) {
   const num = reserveIn * amountOut * 1000n, den = (reserveOut - amountOut) * (feeOn ? 997n : 1000n);
@@ -496,12 +496,55 @@ ok(LIQ.health({ collateral: 1, price: 1, debt: 1, threshold: 0.5 }).page.endsWit
   ok(r.grade === 'R' && r.reason === 'bad-input' && r.fn === 'liq.health' && r.why.en && r.why.zh && !('health' in r) && !('ltv' in r), 'liq.health refuses bad input with a reason and no number: ' + JSON.stringify(a));
 });
 const fdoc4 = { getElementById: id => id === 'fnRows' ? (fdoc4.el = fdoc4.el || { innerHTML: '' }) : null };
-ok(O.renderFunctions(fdoc4, 'en') === O.FUNCTIONS.length && O.FUNCTIONS.length === 6 && fdoc4.el.innerHTML.includes('id="f-liq-price"') && fdoc4.el.innerHTML.includes('id="f-liq-health"') && fdoc4.el.innerHTML.includes('liquidatable at 8,750') && fdoc4.el.innerHTML.includes('a 12.50% drop'), 'page renders liq.price and liq.health with worked examples computed by the functions');
+ok(O.renderFunctions(fdoc4, 'en') === O.FUNCTIONS.length && O.FUNCTIONS.length >= 6 && fdoc4.el.innerHTML.includes('id="f-liq-price"') && fdoc4.el.innerHTML.includes('id="f-liq-health"') && fdoc4.el.innerHTML.includes('liquidatable at 8,750') && fdoc4.el.innerHTML.includes('a 12.50% drop'), 'page renders liq.price and liq.health with worked examples computed by the functions');
 O.renderFunctions(fdoc4, 'zh');
 ok(fdoc4.el.innerHTML.includes('槓桿清算') && fdoc4.el.innerHTML.includes('跌 12.50%'), 'liq functions render in 繁中');
 ok(/Fourth function shipped: liq\.price/.test(status[1] || '') && /第四個函數已上線：liq\.price/.test(status[2] || ''), 'STATUS (en + zh) records liq.price / liq.health');
 ok(/Functions:[^"]*liq\.price[^"]*shipped/.test(html), 'ROADMAP lists liq.price as shipped');
 ok(/liq\.price/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /liq\.price/.test(llms) && /liq\.health/.test(llms), 'README and llms.txt document liq.price / liq.health');
+
+// --- functions: rug.pull, recomputed with exact BigInt fractions and replayed through xyk.swap --------
+// Independent check 1: every input as an exact fraction; the pull (share of both reserves) and the dump
+// (Uniswap v2 getAmountOut on what is left) done in BigInt rationals, no float until the end.
+// Independent check 2: the dump replayed through xyk.swap — taking dumpY of the coin out of the pulled pool
+// must cost exactly the tokens pulled. Check 3: fee off, drop = 1 − (1 − share)² for any pool size.
+const RUG = O.rug || {};
+ok(typeof RUG.pull === 'function' && O.fn('rug.pull') === RUG.pull, 'oracle.js exports rug.pull (and via fn())');
+const Q = { mul: ([a, b], [c, d]) => [a * c, b * d], add: ([a, b], [c, d]) => [a * d + c * b, b * d], sub: ([a, b], [c, d]) => [a * d - c * b, b * d], div: ([a, b], [c, d]) => [a * d, b * c] };
+const qf = ([n, d]) => n === 0n ? 0 : (n > 0n ? bigRatio(n, d) : -bigRatio(-n, d));
+[[55e9, 100, 0.1], [55e9, 100, 0.05], [10, 20000, 0.5], [1000, 2e6, 0.99], [3.5, 7000, 0.001], [123456.789, 42.5, 0.37], [1e6, 1, 0.75]].forEach(([x, y, sh]) => [0, 0.003].forEach(fee => {
+  const r = RUG.pull({ x, y, share: sh, fee });
+  const X = frac(x), Y = frac(y), S = frac(sh), ONE = [1n, 1n], F = fee ? [3n, 1000n] : [0n, 1n];
+  const tX = Q.mul(X, S), tY = Q.mul(Y, S), xp = Q.sub(X, tX), yp = Q.sub(Y, tY), inF = Q.mul(tX, Q.sub(ONE, F));
+  const dY = Q.div(Q.mul(yp, inF), Q.add(xp, inF)), y1 = Q.sub(yp, dY), got = Q.add(tY, dY), left = Q.div(y1, Y);
+  const drop = Q.sub(ONE, Q.div(Q.div(y1, X), Q.div(Y, X)));
+  ok(r.grade === 'A' && rel(r.takeX, qf(tX)) < 1e-14 && rel(r.takeY, qf(tY)) < 1e-14 && rel(r.dumpY, qf(dY)) < 1e-12 && rel(r.gotY, qf(got)) < 1e-12 && rel(r.y1, qf(y1)) < 1e-12 && rel(r.left, qf(left)) < 1e-12 && rel(r.drop, qf(drop)) < 1e-10,
+    `rug.pull == exact BigInt pull + getAmountOut: x=${x} y=${y} share=${sh} fee=${fee} → got ${r.gotY}, drop ${r.drop}, left ${r.left}`);
+  ok(rel(r.x1, x) < 1e-14 && rel(r.priceBefore, y / x) < 1e-15 && rel(r.priceAfter, r.y1 / r.x1) < 1e-15 && r.drop > 0 && r.left > 0 && r.left < 1 - sh + 1e-15, 'rug.pull: every pulled token ends back in the pool, price falls, less coin than the pull alone left: ' + [x, y, sh, fee]);
+  const replay = S_SWAP({ x: y - r.takeY, y: x - r.takeX, out: r.dumpY, fee });
+  ok(replay.grade === 'A' && rel(replay.pay, r.takeX) < 1e-9, 'rug.pull dump replayed through xyk.swap: taking ' + r.dumpY + ' coin out costs exactly the ' + r.takeX + ' tokens pulled (fee ' + fee + ')');
+  if (fee === 0) ok(Math.abs(r.drop - (1 - (1 - sh) * (1 - sh))) < 1e-12 && Math.abs(r.left - (1 - sh) * (1 - sh)) < 1e-12, 'rug.pull fee off: drop = 1 − (1 − share)², left = (1 − share)², whatever the pool size: share ' + sh);
+}));
+// SEC v. Eric Zhu (Litigation Release 26223, Jan 2025): the Game Coin pool opened with 55 billion GME and 100 BNB;
+// the insider's pull-and-dump "caused an approximate 12% decline in the price". Fee off, that sits between
+// pulling 5% (a 9.75% fall) and 10% (19%) of the pool.
+const g5 = RUG.pull({ x: 55e9, y: 100, share: 0.05 }), g10 = RUG.pull({ x: 55e9, y: 100, share: 0.1 });
+ok(g5.drop < 0.12 && 0.12 < g10.drop && (g5.drop * 100).toFixed(2) === '9.75' && (g10.drop * 100).toFixed(2) === '19.00' && g10.gotY === 19 && g10.left.toFixed(2) === '0.81', 'rug.pull on the Game Coin launch pool: 5% → 9.75%, 10% → 19.00% fall (takes 19 of 100 BNB, 81% left) — the SEC\'s ~12% sits between');
+const wr = RUG.pull({ x: 10, y: 10, share: 0.5 });
+ok(wr.format === 'dawnsci.fn/v1' && wr.fn === 'rug.pull' && wr.basis.en && wr.basis.zh && wr.page.endsWith('#f-rug-pull') && wr.checked === O.CHECKED && wr.inputs.fee === 0, 'rug.pull answer carries format, basis (EN + 繁中), page link, fee defaulting to 0');
+[{ x: 0, y: 1, share: 0.5 }, { x: 1, y: -1, share: 0.5 }, { x: 1, y: 1, share: 0 }, { x: 1, y: 1, share: 1 }, { x: 1, y: 1, share: 1.5 }, { x: 1, y: 1, share: -0.1 },
+ { x: NaN, y: 1, share: 0.5 }, { x: 1, y: Infinity, share: 0.5 }, { x: '1', y: 1, share: 0.5 }, { x: 1, y: 1, share: 0.5, fee: 0.0025 }, { x: 1, y: 1, share: 0.5, fee: '0' },
+ { x: 1e-320, y: 1e-320, share: 1e-10 }, { x: 1, y: 1 }, {}, null, undefined].forEach(a => {
+  const r = RUG.pull(a);
+  ok(r.grade === 'R' && r.reason === 'bad-input' && r.fn === 'rug.pull' && r.why.en && r.why.zh && !('gotY' in r) && !('drop' in r), 'rug.pull refuses bad input with a reason and no number: ' + JSON.stringify(a));
+});
+const fdoc5 = { getElementById: id => id === 'fnRows' ? (fdoc5.el = fdoc5.el || { innerHTML: '' }) : null };
+ok(O.renderFunctions(fdoc5, 'en') === O.FUNCTIONS.length && O.FUNCTIONS.length === 7 && fdoc5.el.innerHTML.includes('id="f-rug-pull"') && fdoc5.el.innerHTML.includes('takes 19 coin, price falls 19.00%, 81.00% of the coin left'), 'page renders rug.pull with a worked example computed by the function');
+O.renderFunctions(fdoc5, 'zh');
+ok(fdoc5.el.innerHTML.includes('Rug pull：內部人') && fdoc5.el.innerHTML.includes('價跌 19.00%'), 'rug.pull renders in 繁中');
+ok(/Fifth function shipped: rug\.pull/.test(status[1] || '') && /第五個函數已上線：rug\.pull/.test(status[2] || ''), 'STATUS (en + zh) records rug.pull');
+ok(/Functions:[^"]*rug\.pull[^"]*shipped/.test(html), 'ROADMAP lists rug.pull as shipped');
+ok(/rug\.pull/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /rug\.pull/.test(llms), 'README and llms.txt document rug.pull');
 
 // --- live -------------------------------------------------------------------------------
 async function live() {

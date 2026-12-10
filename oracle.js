@@ -190,7 +190,8 @@
   // --- Functions: Grade A pure mathematics you call with inputs (format dawnsci.fn/v1) -------
   // A function entry is Grade A because test.js recomputes it independently (for xyk.swap: Uniswap v2's
   // own integer getAmountIn, in BigInt; for il.loss: LP vs hold value from two xyk.swap pool states; for apy.*:
-  // exact BigInt fractions compounded period by period; for liq.*: exact BigInt fractions and a price bracket). Bad input is refused (grade R, reason + why), never guessed or clamped.
+  // exact BigInt fractions compounded period by period; for liq.*: exact BigInt fractions and a price bracket; for
+  // rug.pull: exact BigInt fractions, and the dump replayed through xyk.swap). Bad input is refused (grade R, reason + why), never guessed or clamped.
   var FN_FORMAT = 'dawnsci.fn/v1';
   var XYK_FEES = [0, 0.003]; // 0 = fee off; 0.003 = Uniswap v2's 0.3% swap fee (paid on the amount in)
 
@@ -328,6 +329,37 @@
     return r;
   }
 
+  // rug.pull — a rug pull on a constant-product pool. The pool holds x of a token and y of the coin it trades
+  // against (BNB, ETH, a dollar coin). An insider whose liquidity-provider (LP) tokens are not locked owns
+  // `share` of the pool: (1) pull — redeem them, taking share·x tokens and share·y coin out (the price y/x does
+  // not move, but the pool shrinks); (2) dump — sell every pulled token back into what is left:
+  // dumpY = y'·in·(1 − fee) / (x' + in·(1 − fee)) with x' = (1 − share)·x, y' = (1 − share)·y, in = share·x
+  // (Uniswap v2 getAmountOut; the fee stays in the pool). gotY = takeY + dumpY is what the insider walks away
+  // with; left = y1 / y is the part of the coin still in the pool for every other holder to sell into;
+  // drop = 1 − priceAfter / priceBefore. Fee off: left = (1 − share)², drop = 1 − (1 − share)², whatever the pool size.
+  // Refused: x, y not finite numbers above zero, share not strictly between 0 and 1 (all of it leaves no pool to
+  // dump into), fee not 0 or 0.003, or a result too large or small to represent.
+  function rugPull(a) {
+    a = a || {};
+    var x = a.x, y = a.y, s = a.share, fee = a.fee == null ? 0 : a.fee;
+    var inputs = { x: x, y: y, share: s, fee: fee };
+    function no(en, zh) { return { format: FN_FORMAT, fn: 'rug.pull', grade: 'R', reason: 'bad-input', inputs: inputs, why: { en: en, zh: zh } }; }
+    if (![x, y, s, fee].every(function (n) { return typeof n === 'number' && isFinite(n); })) return no('x, y, share and fee must be finite numbers.', 'x、y、share 同 fee 必須係有限數字。');
+    if (!(x > 0 && y > 0)) return no('Both reserves must be above zero.', '兩邊儲備都必須大於零。');
+    if (!(s > 0 && s < 1)) return no('share must be strictly between 0 and 1: pulling the whole pool leaves nothing to sell into.', 'share 必須大於 0 而少於 1：抽走成個 pool 就冇嘢可以賣入去。');
+    if (XYK_FEES.indexOf(fee) === -1) return no('fee must be 0 (off) or 0.003 (Uniswap v2, 0.3%).', 'fee 只可以係 0（關）或 0.003（Uniswap v2，0.3%）。');
+    var takeX = s * x, takeY = s * y, xp = x - takeX, yp = y - takeY, inF = takeX * (1 - fee);
+    var dumpY = yp * inF / (xp + inF), x1 = xp + takeX, y1 = yp - dumpY, pb = y / x, pa = y1 / x1;
+    if (![takeX, takeY, dumpY, x1, y1, pb, pa].every(function (n) { return isFinite(n) && n > 0; })) return no('The result is too large or too small to represent as a number.', '結果太大或太細，無法以數字表示。');
+    return {
+      format: FN_FORMAT, fn: 'rug.pull', grade: 'A', inputs: inputs,
+      takeX: takeX, takeY: takeY, dumpY: dumpY, gotY: takeY + dumpY, x1: x1, y1: y1,
+      priceBefore: pb, priceAfter: pa, drop: 1 - pa / pb, left: y1 / y,
+      basis: { en: 'Mathematics: constant product x·y = k — withdraw share of both reserves, then sell the withdrawn tokens back (Uniswap v2 getAmountOut); recomputed by test.js with exact BigInt fractions and replayed through xyk.swap', zh: '數學：恆定乘積 x·y = k——按 share 抽走兩邊儲備，再將抽走嘅代幣賣返入 pool（Uniswap v2 getAmountOut）；由 test.js 以精確 BigInt 分數重新計算，並用 xyk.swap 重演' },
+      checked: CHECKED, page: PAGE + '#f-rug-pull'
+    };
+  }
+
   var n2 = function (v) { return v.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
   var FUNCTIONS = [
     { id: 'xyk.swap', en: 'Constant-product swap (x·y = k): take some X out, see what you pay', zh: '恆定乘積兌換（x·y = k）：取出一啲 X，睇你要付幾多',
@@ -382,6 +414,15 @@
         var p = function (v) { return (v * 100).toFixed(2) + '%'; };
         return L === 'zh' ? '例：抵押值 ' + n2(r.value) + '、借 ' + n2(ex.debt) + ' → LTV ' + p(r.ltv) + '，health ' + r.health.toFixed(2)
                           : 'Example: collateral worth ' + n2(r.value) + ', borrow ' + n2(ex.debt) + ' → LTV ' + p(r.ltv) + ', health ' + r.health.toFixed(2);
+      } },
+    { id: 'rug.pull', en: 'Rug pull: an insider pulls their share of a pool and dumps the tokens — what they take, what is left', zh: 'Rug pull：內部人抽走自己嗰份 pool，再倒貨——佢攞走幾多、剩低幾多',
+      signature: 'rug.pull({ x, y, share, fee }) → { takeX, takeY, dumpY, gotY, x1, y1, priceBefore, priceAfter, drop, left }',
+      basis: { en: 'Mathematics, recomputed by test.js with exact BigInt fractions and replayed through xyk.swap (fee off: drop = 1 − (1 − share)²)', zh: '數學，由 test.js 以精確 BigInt 分數重新計算並用 xyk.swap 重演（無手續費：drop = 1 − (1 − share)²）' },
+      fn: rugPull, example: { x: 55000000000, y: 100, share: 0.1, fee: 0 },
+      eg: function (r, ex, L) {
+        var p = function (v) { return (v * 100).toFixed(2) + '%'; };
+        return L === 'zh' ? '例：pool 有 ' + n2(ex.x) + ' 代幣 / ' + n2(ex.y) + ' 幣，抽走 ' + p(ex.share) + ' 再倒貨 → 攞走 ' + n2(r.gotY) + ' 幣，價跌 ' + p(r.drop) + '，pool 剩 ' + p(r.left)
+                          : 'Example: a pool of ' + n2(ex.x) + ' tokens / ' + n2(ex.y) + ' coin, pull ' + p(ex.share) + ' and dump → takes ' + n2(r.gotY) + ' coin, price falls ' + p(r.drop) + ', ' + p(r.left) + ' of the coin left'
       } }
   ];
   function fn(id) { var f = FUNCTIONS.filter(function (d) { return d.id === id; })[0]; return f ? f.fn : null; }
@@ -404,7 +445,7 @@
     ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED, FORMAT: FORMAT,
     entryProblems: entryProblems, refusedProblems: refusedProblems, graded: graded,
     matches: matches, isPrimary: isPrimary, render: render, ask: ask,
-    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, apy: { fromRate: apyFromRate, fromApr: apyFromApr }, liq: { price: liqPrice, health: liqHealth }, APY_MAX_N: APY_MAX_N, renderFunctions: renderFunctions
+    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, apy: { fromRate: apyFromRate, fromApr: apyFromApr }, liq: { price: liqPrice, health: liqHealth }, rug: { pull: rugPull }, APY_MAX_N: APY_MAX_N, renderFunctions: renderFunctions
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DawnSciOracle = api;
