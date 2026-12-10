@@ -268,8 +268,8 @@ ok(wx.format === 'dawnsci.fn/v1' && wx.fn === 'xyk.swap' && wx.basis.en && wx.ba
 ].forEach(a => { const r = S(a); ok(r.grade === 'R' && r.reason === 'bad-input' && r.why.en && r.why.zh && !('pay' in r) && !('y1' in r), 'xyk.swap refuses bad input with a reason and no number: ' + JSON.stringify(a)); });
 ok(O.FUNCTIONS.every(f => f.id && f.en && f.zh && f.signature && f.basis.en && f.basis.zh && f.fn(f.example).grade === 'A'), 'every function entry is bilingual and its example grades A');
 const fdoc = { getElementById: id => id === 'fnRows' ? (fdoc.el = fdoc.el || { innerHTML: '' }) : null };
-ok(O.renderFunctions(fdoc, 'en') === 2 && fdoc.el.innerHTML.includes('id="f-xyk-swap"') && fdoc.el.innerHTML.includes('2,222.22') && fdoc.el.innerHTML.includes('22,222.22'), 'page renders xyk.swap with its worked example computed by the function');
-ok(O.renderFunctions(fdoc, 'zh') === 2 && fdoc.el.innerHTML.includes('付 2,222.22'), 'functions render in 繁中');
+ok(O.renderFunctions(fdoc, 'en') === O.FUNCTIONS.length && fdoc.el.innerHTML.includes('id="f-xyk-swap"') && fdoc.el.innerHTML.includes('2,222.22') && fdoc.el.innerHTML.includes('22,222.22'), 'page renders xyk.swap with its worked example computed by the function');
+ok(O.renderFunctions(fdoc, 'zh') === O.FUNCTIONS.length && fdoc.el.innerHTML.includes('付 2,222.22'), 'functions render in 繁中');
 ok(html.includes('id="fnRows"') && /DawnSciOracle\.renderFunctions\(document,L\)/.test(html), 'page has the functions table and renders it on every language switch');
 ok(/First function shipped: xyk\.swap/.test(status[1] || '') && /第一個函數已上線：xyk\.swap/.test(status[2] || ''), 'STATUS (en + zh) records the first function');
 ok(/Functions:[^"]*xyk\.swap[^"]*shipped/.test(html), 'ROADMAP marks functions shipped');
@@ -305,7 +305,7 @@ ok(wi.format === 'dawnsci.fn/v1' && wi.fn === 'il.loss' && wi.basis.en && wi.bas
   ok(r.grade === 'R' && r.reason === 'bad-input' && r.why.en && r.why.zh && !('loss' in r) && !('lpValue' in r), 'il.loss refuses bad input with a reason and no number: ' + JSON.stringify(a));
 });
 const fdoc2 = { getElementById: id => id === 'fnRows' ? (fdoc2.el = fdoc2.el || { innerHTML: '' }) : null };
-ok(O.renderFunctions(fdoc2, 'en') === 2 && fdoc2.el.innerHTML.includes('id="f-il-loss"') && fdoc2.el.innerHTML.includes('loss -20.00%') && fdoc2.el.innerHTML.includes('holding worth 2.5'), 'page renders il.loss with its worked example computed by the function');
+ok(O.renderFunctions(fdoc2, 'en') === O.FUNCTIONS.length && fdoc2.el.innerHTML.includes('id="f-il-loss"') && fdoc2.el.innerHTML.includes('loss -20.00%') && fdoc2.el.innerHTML.includes('holding worth 2.5'), 'page renders il.loss with its worked example computed by the function');
 O.renderFunctions(fdoc2, 'zh');
 ok(fdoc2.el.innerHTML.includes('損失 -20.00%') && fdoc2.el.innerHTML.includes('無常損失'), 'il.loss renders in 繁中');
 ok(/Second function shipped: il\.loss/.test(status[1] || '') && /第二個函數已上線：il\.loss/.test(status[2] || ''), 'STATUS (en + zh) records il.loss');
@@ -403,6 +403,54 @@ const pin = new PassThrough(), pout = new PassThrough(); let got = '';
 pout.on('data', b => { got += b; });
 const mcpServe = new Promise(res => { M.serve(pin, pout).on('close', () => setImmediate(() => res(got))); });
 pin.end(rpc('ping', {}, 1) + '\r\n\r\n' + call(2, { quantity: 'c' }) + '\r\n');
+
+// --- functions: apy.fromRate / apy.fromApr, recomputed with exact BigInt fractions, period by period ----
+// Independent check: the rate is a decimal fraction p/q (0.03 = 3/100). 1 unit is compounded n times as an
+// exact fraction, growth = (q + p)^n / q^n, with no Math.pow and no logarithm; it is compared to the
+// function's float. Doubling is checked as a bracket: after floor(d) periods the exact balance is below 2,
+// after ceil(d) it is at least 2.
+const APY = O.apy || {};
+ok(typeof APY.fromRate === 'function' && typeof APY.fromApr === 'function' && O.fn('apy.fromRate') === APY.fromRate && O.fn('apy.fromApr') === APY.fromApr, 'oracle.js exports apy.fromRate and apy.fromApr (and via fn())');
+function frac(dec) { const t = String(dec); const i = t.indexOf('.'); const q = 10n ** BigInt(i < 0 ? 0 : t.length - i - 1); return [BigInt(t.replace('.', '')), q]; }
+function bigRatio(a, b) { // a / b as a float, for BigInt a, b > 0, without losing precision on huge values
+  const sh = BigInt(Math.max(0, a.toString(2).length - 60)), sb = BigInt(Math.max(0, b.toString(2).length - 60));
+  return Number(a >> sh) / Number(b >> sb) * Math.pow(2, Number(sh - sb));
+}
+function growthExact(rate, n) { const [p, q] = frac(rate); let num = 1n, den = 1n; for (let i = 0; i < n; i++) { num *= q + p; den *= q; } return [num, den]; }
+[[0.03, 365], [0.01, 12], [0.01, 365], [0.05, 52], [0.2, 12], [0.001, 365], [0.0001, 8760], [0.5, 1], [0.07, 52], [0.25, 4], [1.5, 12]].forEach(([rate, n]) => {
+  const a = APY.fromRate({ rate, n }), [num, den] = growthExact(rate, n), g = bigRatio(num, den);
+  ok(a.grade === 'A' && rel(a.growth, g) < 1e-12 && rel(1 + a.apy, g) < 1e-12, `apy.fromRate growth == exact BigInt compounding: rate=${rate}, n=${n} → ${a.growth} vs ${g}`);
+  ok(rel(a.apr, rate * n) < 1e-15, 'apy.fromRate apr = rate·n (simple, not compounded): ' + rate + '·' + n);
+  ok(a.apy >= a.apr - 1e-12, 'compounding never yields less than simple interest: rate=' + rate + ', n=' + n);
+  const lo = Math.floor(a.doubling), hi = Math.ceil(a.doubling), [p, q] = frac(rate);
+  const at = k => { let nu = 1n, de = 1n; for (let i = 0; i < k; i++) { nu *= q + p; de *= q; } return [nu, de]; };
+  const [ln, ld] = at(lo), [hn, hd] = at(hi);
+  ok(ln < 2n * ld && hn >= 2n * hd, `apy.fromRate doubling ${a.doubling} sits between the periods where the exact balance crosses 2 (rate=${rate})`);
+});
+ok(rel(APY.fromApr({ apr: 0.12, n: 12 }).apy, 0.12682503013196977) < 1e-14 && APY.fromApr({ apr: 0.12, n: 12 }).apy.toFixed(4) === '0.1268', 'apy.fromApr: 12% APR paid monthly → 12.68% APY');
+ok(rel(APY.fromApr({ apr: 0.12, n: 12 }).growth, APY.fromRate({ rate: 0.01, n: 12 }).growth) < 1e-15, 'apy.fromApr(apr, n) == apy.fromRate(apr / n, n)');
+ok(rel(APY.fromApr({ apr: 0.05, n: 1 }).apy, APY.fromApr({ apr: 0.05, n: 1 }).apr) < 1e-14, 'paid once a year, APY == APR');
+const ex3 = APY.fromRate({ rate: 0.03, n: 365 });
+ok(Math.round(ex3.growth) === 48483 && ex3.doubling.toFixed(1) === '23.4' && Math.abs(ex3.apr - 10.95) < 1e-12, 'apy.fromRate: 3% a day for a year → ×48,483, APR 1,095%, doubles every 23.4 days');
+const wa = APY.fromRate({ rate: 0.03, n: 365 });
+ok(wa.format === 'dawnsci.fn/v1' && wa.fn === 'apy.fromRate' && wa.basis.en && wa.basis.zh && wa.page.endsWith('#f-apy-fromRate') && wa.checked === O.CHECKED, 'apy.fromRate answer carries format, basis (EN + 繁中) and page link');
+ok(APY.fromApr({ apr: 0.12, n: 12 }).fn === 'apy.fromApr' && APY.fromApr({ apr: 0.12, n: 12 }).page.endsWith('#f-apy-fromApr'), 'apy.fromApr answer names itself and links its own row');
+[{ rate: 0, n: 12 }, { rate: -0.01, n: 12 }, { rate: 10, n: 1 }, { rate: NaN, n: 12 }, { rate: Infinity, n: 12 }, { rate: '0.03', n: 365 },
+ { rate: 0.03, n: 0 }, { rate: 0.03, n: 12.5 }, { rate: 0.03, n: 8785 }, { rate: 0.03, n: '365' }, { rate: 0.03 }, { rate: 9.99, n: 8784 }, {}, null, undefined].forEach(a => {
+  const r = APY.fromRate(a);
+  ok(r.grade === 'R' && r.reason === 'bad-input' && r.why.en && r.why.zh && !('apy' in r) && !('growth' in r) && !('doubling' in r), 'apy.fromRate refuses bad input with a reason and no number: ' + JSON.stringify(a));
+});
+[{ apr: 0, n: 12 }, { apr: -0.1, n: 12 }, { apr: NaN, n: 12 }, { apr: 0.12, n: 0 }, { apr: 0.12, n: 1.5 }, { apr: 0.12 }, { apr: '0.12', n: 12 }, { apr: 1e6, n: 1 }, {}, null].forEach(a => {
+  const r = APY.fromApr(a);
+  ok(r.grade === 'R' && r.reason === 'bad-input' && r.fn === 'apy.fromApr' && r.why.en && r.why.zh && !('apy' in r), 'apy.fromApr refuses bad input with a reason and no number: ' + JSON.stringify(a));
+});
+const fdoc3 = { getElementById: id => id === 'fnRows' ? (fdoc3.el = fdoc3.el || { innerHTML: '' }) : null };
+ok(O.renderFunctions(fdoc3, 'en') === 4 && fdoc3.el.innerHTML.includes('id="f-apy-fromRate"') && fdoc3.el.innerHTML.includes('id="f-apy-fromApr"') && fdoc3.el.innerHTML.includes('APY 12.68%'), 'page renders apy.fromRate and apy.fromApr with worked examples computed by the functions');
+O.renderFunctions(fdoc3, 'zh');
+ok(fdoc3.el.innerHTML.includes('複利') && fdoc3.el.innerHTML.includes('APY 12.68%'), 'apy functions render in 繁中');
+ok(/Third function shipped: apy\.fromRate/.test(status[1] || '') && /第三個函數已上線：apy\.fromRate/.test(status[2] || ''), 'STATUS (en + zh) records apy.fromRate / apy.fromApr');
+ok(/Functions:[^"]*apy\.fromRate[^"]*shipped/.test(html), 'ROADMAP lists apy.fromRate as shipped');
+ok(/apy\.fromRate/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /apy\.fromRate/.test(llms) && /apy\.fromApr/.test(llms), 'README and llms.txt document apy.fromRate / apy.fromApr');
 
 // --- live -------------------------------------------------------------------------------
 async function live() {

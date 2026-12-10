@@ -189,7 +189,8 @@
 
   // --- Functions: Grade A pure mathematics you call with inputs (format dawnsci.fn/v1) -------
   // A function entry is Grade A because test.js recomputes it independently (for xyk.swap: Uniswap v2's
-  // own integer getAmountIn, in BigInt; for il.loss: LP vs hold value from two xyk.swap pool states). Bad input is refused (grade R, reason + why), never guessed or clamped.
+  // own integer getAmountIn, in BigInt; for il.loss: LP vs hold value from two xyk.swap pool states; for apy.*:
+  // exact BigInt fractions compounded period by period). Bad input is refused (grade R, reason + why), never guessed or clamped.
   var FN_FORMAT = 'dawnsci.fn/v1';
   var XYK_FEES = [0, 0.003]; // 0 = fee off; 0.003 = Uniswap v2's 0.3% swap fee (paid on the amount in)
 
@@ -236,6 +237,45 @@
     };
   }
 
+  // apy.fromRate — what a rate quoted per period really compounds to over a year. rate = return per
+  // period (0.03 = 3%), n = periods in a year (365 daily, 52 weekly, 12 monthly, 1 yearly).
+  // apr = rate·n (the simple, non-compounded yearly figure), growth = (1 + rate)^n (what 1 becomes
+  // in a year if every period's return is reinvested), apy = growth − 1, doubling = ln 2 / ln(1 + rate)
+  // periods for the money to double. A yield that big has to come from somewhere: these are the
+  // figures that show how big. Refused: rate ≤ 0 or ≥ 10 (1,000% a period), n not a whole number
+  // from 1 to 8,784 (hours in a leap year), or a result too large to represent.
+  var APY_MAX_N = 8784, APY_MAX_RATE = 10;
+  function apyFromRate(a) {
+    a = a || {};
+    var rate = a.rate, n = a.n, inputs = { rate: rate, n: n };
+    function no(en, zh) { return { format: FN_FORMAT, fn: 'apy.fromRate', grade: 'R', reason: 'bad-input', inputs: inputs, why: { en: en, zh: zh } }; }
+    if (!(typeof rate === 'number' && isFinite(rate))) return no('rate (return per period, 0.03 = 3%) must be a finite number.', 'rate（每期回報，0.03 = 3%）必須係有限數字。');
+    if (!(rate > 0)) return no('rate must be above zero: this function grows money; a loss or nothing has no doubling time.', 'rate 必須大於零：此函數計算增長；虧損或零回報冇翻倍時間。');
+    if (!(rate < APY_MAX_RATE)) return no('rate must be below 10 (1,000% a period).', 'rate 必須少於 10（每期 1,000%）。');
+    if (!(typeof n === 'number' && Math.floor(n) === n && n >= 1 && n <= APY_MAX_N)) return no('n (periods in a year) must be a whole number from 1 to 8,784.', 'n（一年期數）必須係 1 至 8,784 之間嘅整數。');
+    var growth = Math.pow(1 + rate, n);
+    if (!isFinite(growth)) return no('The yearly growth is too large to represent as a number.', '一年增長大到無法以數字表示。');
+    return {
+      format: FN_FORMAT, fn: 'apy.fromRate', grade: 'A', inputs: inputs,
+      apr: rate * n, apy: growth - 1, growth: growth, doubling: Math.LN2 / Math.log1p(rate),
+      basis: { en: 'Mathematics: compound growth (1 + rate)^n, doubling ln 2 / ln(1 + rate), recomputed by test.js with exact BigInt fractions', zh: '數學：複利增長 (1 + rate)^n，翻倍期數 ln 2 / ln(1 + rate)，由 test.js 以精確 BigInt 分數重新計算' },
+      checked: CHECKED, page: PAGE + '#f-apy-fromRate'
+    };
+  }
+  // apy.fromApr — the same, starting from a yearly APR paid in n periods (rate = apr / n).
+  function apyFromApr(a) {
+    a = a || {};
+    var apr = a.apr, n = a.n, inputs = { apr: apr, n: n };
+    function no(en, zh) { return { format: FN_FORMAT, fn: 'apy.fromApr', grade: 'R', reason: 'bad-input', inputs: inputs, why: { en: en, zh: zh } }; }
+    if (!(typeof apr === 'number' && isFinite(apr))) return no('apr (yearly rate, 0.12 = 12%) must be a finite number.', 'apr（年利率，0.12 = 12%）必須係有限數字。');
+    if (!(apr > 0)) return no('apr must be above zero.', 'apr 必須大於零。');
+    if (!(typeof n === 'number' && Math.floor(n) === n && n >= 1 && n <= APY_MAX_N)) return no('n (periods in a year) must be a whole number from 1 to 8,784.', 'n（一年期數）必須係 1 至 8,784 之間嘅整數。');
+    var r = apyFromRate({ rate: apr / n, n: n });
+    r.fn = 'apy.fromApr'; r.inputs = inputs;
+    if (r.grade === 'A') r.page = PAGE + '#f-apy-fromApr';
+    return r;
+  }
+
   var n2 = function (v) { return v.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
   var FUNCTIONS = [
     { id: 'xyk.swap', en: 'Constant-product swap (x·y = k): take some X out, see what you pay', zh: '恆定乘積兌換（x·y = k）：取出一啲 X，睇你要付幾多',
@@ -254,6 +294,24 @@
         var pct = (r.loss * 100).toFixed(2) + '%';
         return L === 'zh' ? '例：價格變 ' + n2(ex.r) + ' 倍 → LP 值 ' + n2(r.lpValue) + '，持有值 ' + n2(r.holdValue) + '，損失 ' + pct
                           : 'Example: price × ' + n2(ex.r) + ' → LP worth ' + n2(r.lpValue) + ', holding worth ' + n2(r.holdValue) + ', loss ' + pct;
+      } },
+    { id: 'apy.fromRate', en: 'Compounding: what a return quoted per period really makes in a year, and how fast it doubles', zh: '複利：按每期報價嘅回報，一年實際變成幾多、幾快翻倍',
+      signature: 'apy.fromRate({ rate, n }) → { apr, apy, growth, doubling }',
+      basis: { en: 'Mathematics, recomputed by test.js with exact BigInt fractions (period by period) and a doubling bracket', zh: '數學，由 test.js 以精確 BigInt 分數逐期重新計算，並以翻倍區間核對' },
+      fn: apyFromRate, example: { rate: 0.01, n: 12 },
+      eg: function (r, ex, L) {
+        var p = function (v) { return (v * 100).toFixed(2) + '%'; };
+        return L === 'zh' ? '例：每月 ' + p(ex.rate) + '，一年 ' + ex.n + ' 期 → APR ' + p(r.apr) + '，APY ' + p(r.apy) + '，約 ' + n2(r.doubling) + ' 期翻倍'
+                          : 'Example: ' + p(ex.rate) + ' a month, ' + ex.n + ' periods a year → APR ' + p(r.apr) + ', APY ' + p(r.apy) + ', doubles in ' + n2(r.doubling) + ' periods';
+      } },
+    { id: 'apy.fromApr', en: 'APR to APY: a yearly rate paid in n periods, compounded', zh: 'APR 換 APY：年利率分 n 期支付並複利',
+      signature: 'apy.fromApr({ apr, n }) → { apr, apy, growth, doubling }',
+      basis: { en: 'Mathematics: apy.fromRate with rate = apr / n, recomputed by test.js', zh: '數學：apy.fromRate，rate = apr / n，由 test.js 重新計算' },
+      fn: apyFromApr, example: { apr: 0.12, n: 12 },
+      eg: function (r, ex, L) {
+        var p = function (v) { return (v * 100).toFixed(2) + '%'; };
+        return L === 'zh' ? '例：APR ' + p(ex.apr) + '，每年 ' + ex.n + ' 期 → APY ' + p(r.apy)
+                          : 'Example: APR ' + p(ex.apr) + ', ' + ex.n + ' periods a year → APY ' + p(r.apy);
       } }
   ];
   function fn(id) { var f = FUNCTIONS.filter(function (d) { return d.id === id; })[0]; return f ? f.fn : null; }
@@ -276,7 +334,7 @@
     ENTRIES: ENTRIES, REFUSED: REFUSED, PRIMARY_HOSTS: PRIMARY_HOSTS, CHECKED: CHECKED, FORMAT: FORMAT,
     entryProblems: entryProblems, refusedProblems: refusedProblems, graded: graded,
     matches: matches, isPrimary: isPrimary, render: render, ask: ask,
-    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, renderFunctions: renderFunctions
+    FN_FORMAT: FN_FORMAT, FUNCTIONS: FUNCTIONS, XYK_FEES: XYK_FEES, fn: fn, xyk: { swap: xykSwap }, il: { loss: ilLoss }, apy: { fromRate: apyFromRate, fromApr: apyFromApr }, APY_MAX_N: APY_MAX_N, renderFunctions: renderFunctions
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DawnSciOracle = api;
