@@ -595,6 +595,139 @@ ok(/Sixth function shipped: bridge\.drain/.test(status[1] || '') && /第六個�
 ok(/Functions:[^"]*bridge\.drain[^"]*shipped/.test(html) && /DawnSciOracle\.bridge\.drain\(…\)/.test(html), 'ROADMAP lists bridge.drain as shipped; the Functions intro names it');
 ok(/bridge\.drain/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /bridge\.drain/.test(llms) && /#trap-bridge/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')), 'README and llms.txt document bridge.drain (README names the OpenDeFi lesson it feeds)');
 
+// --- coverage burn 2026-12-14: page bootstrap, function registry contract, inner-refusal relabel, seeded fuzz ---
+// Page bootstrap (the inline script in index.html that owns ?lang= / ?q= / localStorage / #hash), run in a vm
+// against a stub DOM: nothing else exercises it, and a break here only shows in a browser.
+{
+  const vm = require('vm');
+  const pageHtml = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const m = pageHtml.match(/<script>(\(function\(\)\{var P=new URLSearchParams[\s\S]*?)<\/script>/);
+  ok(!!m, 'page bootstrap script found in index.html');
+  const boot = (search, opts) => {
+    opts = opts || {};
+    const store = Object.assign({}, opts.store || {}), calls = [], urls = [], scrolled = [];
+    const mkEl = (en, zh) => ({ textContent: '', getAttribute: a => (a === 'data-en' ? en : a === 'data-zh' ? zh : null) });
+    const texts = [mkEl('Hello', '你好'), mkEl('World', '世界')];
+    const input = { value: '', listeners: {}, addEventListener(t, f) { this.listeners[t] = f; } };
+    const btn = { textContent: '', onclick: null };
+    const href = 'https://dawnsci.dawnstudio.app/' + search + (opts.hash || '');
+    const loc = { search, href, pathname: '/', hash: opts.hash || '' };
+    const document = {
+      documentElement: { lang: '' },
+      getElementById: id => id === 'q' ? input : id === 'langBtn' ? btn : (opts.rows || []).includes(id) ? { scrollIntoView: () => scrolled.push(id) } : null,
+      querySelectorAll: () => texts
+    };
+    const localStorage = opts.lsThrows
+      ? { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } }
+      : { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+    const ctx = { URL, URLSearchParams, location: loc, document, localStorage, history: { replaceState: (s, t, u) => urls.push(u) },
+      DawnSciOracle: { render: (d, L, q) => calls.push(['render', L, q]), renderFunctions: (d, L) => calls.push(['fn', L]) } };
+    ctx.window = ctx;
+    let threw = null; try { vm.runInNewContext(m[1], ctx); } catch (e) { threw = e; }
+    return { threw, store, calls, urls, scrolled, texts, input, btn, document };
+  };
+  let b = boot('?lang=zh&q=planck');
+  ok(!b.threw && b.document.documentElement.lang === 'zh-Hant' && b.input.value === 'planck' && b.btn.textContent === 'EN' && b.texts[0].textContent === '你好' &&
+    b.calls.some(c => c[0] === 'render' && c[1] === 'zh' && c[2] === 'planck') && b.calls.some(c => c[0] === 'fn' && c[1] === 'zh'), 'page boot: ?lang=zh&q=planck → zh-Hant, query in the box, oracle + functions rendered in 繁中');
+  b = boot('', { store: { 'dawn-lang': 'zh' } });
+  ok(!b.threw && b.document.documentElement.lang === 'zh-Hant' && b.input.value === '', 'page boot: no ?lang falls back to the saved dawn-lang');
+  b = boot('?lang=fr', { store: { 'dawn-lang': 'xx' } });
+  ok(!b.threw && b.document.documentElement.lang === 'en' && b.btn.textContent === '繁中' && b.texts[1].textContent === 'World', 'page boot: bad ?lang and bad saved lang → English');
+  b = boot('?q=c', { lsThrows: true });
+  ok(!b.threw && b.document.documentElement.lang === 'en' && b.input.value === 'c', 'page boot: localStorage that throws (private mode) does not break the page');
+  b = boot('?q=G');
+  b.btn.onclick();
+  ok(b.store['dawn-lang'] === 'zh' && b.document.documentElement.lang === 'zh-Hant' && b.urls[b.urls.length - 1] === '/?q=G&lang=zh', 'page: language button switches to 繁中, saves it, keeps ?q in the URL (' + b.urls[b.urls.length - 1] + ')');
+  b.btn.onclick();
+  ok(b.store['dawn-lang'] === 'en' && b.urls[b.urls.length - 1] === '/?q=G', 'page: switching back to English drops ?lang (' + b.urls[b.urls.length - 1] + ')');
+  b = boot('?lang=zh');
+  b.input.value = 'speed of light'; b.input.listeners.input();
+  ok(b.calls[b.calls.length - 1][0] === 'render' && b.calls[b.calls.length - 1][2] === 'speed of light' && b.urls[b.urls.length - 1] === '/?lang=zh&q=speed+of+light', 'page: typing re-renders and mirrors the query into ?q (' + b.urls[b.urls.length - 1] + ')');
+  b.input.value = ''; b.input.listeners.input();
+  ok(b.urls[b.urls.length - 1] === '/?lang=zh', 'page: clearing the box drops ?q');
+  b = boot('', { hash: '#c-G', rows: ['c-G'] });
+  ok(!b.threw && b.scrolled[0] === 'c-G', 'page boot: a #c-<id> deep link scrolls to its row');
+  b = boot('', { hash: '#nowhere-xyz' });
+  ok(!b.threw && b.scrolled.length === 0, 'page boot: a hash with no matching row does not throw');
+}
+
+// Function registry contract: every row's example result names its own fn, carries every output key its
+// signature promises, echoes its inputs, and its page link points at the row renderFunctions draws.
+{
+  const fdoc7 = { getElementById: id => id === 'fnRows' ? (fdoc7.el = fdoc7.el || { innerHTML: '' }) : null };
+  O.renderFunctions(fdoc7, 'en');
+  O.FUNCTIONS.forEach(d => {
+    const r = d.fn(d.example), row = 'f-' + d.id.replace(/\./g, '-');
+    const outKeys = (d.signature.split('→')[1] || '').replace(/[{}\s]/g, '').split(',').filter(Boolean);
+    ok(r.fn === d.id && r.format === O.FN_FORMAT && outKeys.length > 0 && outKeys.every(k => k in r), 'registry ' + d.id + ': result names itself and has every signature output (' + outKeys.filter(k => !(k in r)).join(',') + ')');
+    ok(r.page === 'https://dawnsci.dawnstudio.app/#' + row && fdoc7.el.innerHTML.includes('id="' + row + '"'), 'registry ' + d.id + ': page link #' + row + ' matches the rendered row');
+    ok(Object.keys(d.example).every(k => r.inputs[k] === d.example[k]), 'registry ' + d.id + ': inputs echoed');
+  });
+  ok(new Set(O.FUNCTIONS.map(d => d.id)).size === O.FUNCTIONS.length, 'function ids unique');
+  // A row whose example refuses shows the refusal text, escaped, never a number.
+  O.FUNCTIONS.push({ id: 'zz.test', en: 'test <b>row</b>', zh: '測試', signature: 'zz.test({}) → { v }', basis: { en: 'b', zh: 'b' },
+    fn: () => ({ grade: 'R', why: { en: 'refused <here>', zh: '拒答' } }), example: {}, eg: () => 'NEVER' });
+  try {
+    O.renderFunctions(fdoc7, 'en');
+    ok(fdoc7.el.innerHTML.includes('refused &lt;here&gt;') && fdoc7.el.innerHTML.includes('test &lt;b&gt;row&lt;/b&gt;') && !fdoc7.el.innerHTML.includes('NEVER'), 'renderFunctions: a refusing example shows its why, HTML-escaped, and skips eg()');
+  } finally { O.FUNCTIONS.pop(); }
+}
+
+// Inner refusal relabelled: apy.fromApr delegates to apy.fromRate, liq.price to liq.health; a refusal from
+// the inner call must still name the outer function and echo the outer inputs.
+{
+  const big = O.apy.fromApr({ apr: 9.99 * 8784, n: 8784 }), hi = O.apy.fromApr({ apr: 1e6, n: 1 });
+  [big, hi].forEach(r => ok(r.grade === 'R' && r.fn === 'apy.fromApr' && 'apr' in r.inputs && !('rate' in r.inputs) && !('page' in r), 'apy.fromApr: inner fromRate refusal names apy.fromApr, echoes {apr, n}: ' + JSON.stringify(r.inputs)));
+  const lr = O.liq.price({ collateral: 1e300, price: 1e300, debt: 1, threshold: 0.8 });
+  ok(lr.grade === 'R' && lr.fn === 'liq.price' && lr.inputs.price === 1e300 && lr.inputs.collateral === 1e300 && !('liqPrice' in lr) && !('health' in lr), 'liq.price: inner liq.health refusal (value overflows) names liq.price, echoes its inputs, carries no number');
+}
+
+// Seeded fuzz over every function: graded answers have only finite numbers and keep their invariants;
+// refusals carry no output number; inputs are never mutated; the same input gives the same answer.
+{
+  let seed = 0x5eed1214;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const mag = (lo, hi) => Math.pow(10, lo + rnd() * (hi - lo));
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const gens = {
+    'xyk.swap': () => { const x = mag(-6, 15); return { x, y: mag(-6, 15), out: x * rnd(), fee: pick(O.XYK_FEES) }; },
+    'il.loss': () => ({ r: mag(-8, 8) }),
+    'apy.fromRate': () => ({ rate: mag(-8, 0.9), n: 1 + Math.floor(rnd() * 8784) }),
+    'apy.fromApr': () => ({ apr: mag(-6, 2), n: pick([1, 4, 12, 52, 365, 8760]) }),
+    'liq.price': () => ({ collateral: mag(-6, 9), debt: mag(-3, 12), threshold: 0.01 + rnd() * 0.98, price: mag(-6, 9) }),
+    'liq.health': () => ({ collateral: mag(-6, 9), price: mag(-6, 9), debt: mag(-3, 12), threshold: 0.01 + rnd() * 0.98 }),
+    'rug.pull': () => ({ x: mag(-3, 15), y: mag(-3, 12), share: 0.001 + rnd() * 0.998, fee: pick(O.XYK_FEES) }),
+    'bridge.drain': () => { const locked = mag(-3, 12); return { locked, wrapped: mag(-3, 12), minted: rnd() < 0.5 ? 0 : mag(-3, 12), drained: locked * rnd() }; }
+  };
+  const near = (a, b, t) => Math.abs(a - b) <= t * Math.max(1, Math.abs(a), Math.abs(b));
+  const inv = {
+    'xyk.swap': r => r.k1 >= r.k0 * (1 - 1e-12) && r.pay > 0 && r.priceAfter > r.priceBefore && r.impact > -1e-12,
+    'il.loss': (r, a) => r.loss <= 1e-15 && r.loss > -1 && near(r.loss, O.il.loss({ r: 1 / a.r }).loss, 1e-9),
+    'apy.fromRate': r => r.apy > 0 && r.growth >= (1 + r.apr) * (1 - 1e-12) && r.doubling > 0,
+    'apy.fromApr': r => r.apy > 0 && r.growth >= (1 + r.apr) * (1 - 1e-12) && r.doubling > 0,
+    'liq.health': r => r.liquidatable === (r.health < 1) && r.ltv > 0,
+    'liq.price': (r, a) => r.liqPrice > 0 && (Math.abs(a.price / r.liqPrice - 1) < 1e-9 || r.liquidatable === (a.price < r.liqPrice)),
+    'rug.pull': (r, a) => near(r.gotY + r.y1, a.y, 1e-12) && near(r.x1, a.x, 1e-12) && r.left > 0 && r.left < 1 && r.drop > 0 && r.drop < 1,
+    'bridge.drain': r => near(r.unpaid, r.haircut, 1e-12) && r.redeem >= 0 && r.redeem <= 1 && r.shortfall >= 0
+  };
+  O.FUNCTIONS.forEach(d => {
+    const outKeys = (d.signature.split('→')[1] || '').replace(/[{}\s]/g, '').split(',').filter(Boolean);
+    let graded = 0; const bad = [];
+    for (let i = 0; i < 400; i++) {
+      const a = gens[d.id](), before = JSON.stringify(a), r = d.fn(a);
+      if (JSON.stringify(a) !== before) { bad.push('mutated ' + before); continue; }
+      if (JSON.stringify(d.fn(JSON.parse(before))) !== JSON.stringify(r)) { bad.push('not deterministic ' + before); continue; }
+      if (r.grade === 'A') {
+        graded++;
+        const nonFinite = Object.keys(r).filter(k => typeof r[k] === 'number' && !isFinite(r[k]));
+        if (nonFinite.length) bad.push('non-finite ' + nonFinite + ' for ' + before);
+        else if (!inv[d.id](r, a)) bad.push('invariant broken for ' + before + ' → ' + JSON.stringify(r).slice(0, 300));
+      } else if (r.grade !== 'R' || r.reason !== 'bad-input' || !r.why || outKeys.some(k => k in r)) bad.push('bad refusal for ' + before);
+    }
+    ok(bad.length === 0 && graded >= 200, 'fuzz ' + d.id + ': 400 seeded inputs, ' + graded + ' graded, all finite and within invariants' + (bad.length ? ' — ' + bad.length + ' bad, first: ' + bad[0] : ''));
+  });
+}
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
