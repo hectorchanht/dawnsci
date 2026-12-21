@@ -728,6 +728,148 @@ ok(/bridge\.drain/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8
   });
 }
 
+// --- coverage burn 2026-12-21: inline analytics privacy, CI chrome wrapper, MCP edge input, CLI text, extremes ---
+// known(): a product bug found by a test and reported, not fixed here. It prints while open and never fails the
+// suite; once the product is fixed the condition holds and it counts as a normal pass (then turn it into ok()).
+function known(cond, name) { if (cond) passed++; else console.log('KNOWN BUG (open) ' + name); }
+
+// Inline analytics (index.html): the page promises anonymous + opt-out. Run the shipped script in a vm with a
+// stub browser and read what would actually leave the page.
+{
+  const vm = require('vm');
+  const src = (html.match(/<script>\s*(\/\* Dawn Game Analytics[\s\S]*?)<\/script>/) || [])[1];
+  ok(!!src, 'inline analytics script found in index.html');
+  const load = opts => {
+    opts = opts || {};
+    const store = Object.assign({}, opts.store), sent = [], win = {}, doc = {};
+    let n = 0;
+    const listen = m => (t, f) => { (m[t] = m[t] || []).push(f); };
+    const ctx = {
+      URL, location: { pathname: '/', href: 'https://dawnsci.dawnstudio.app/?q=secret', host: 'dawnsci.dawnstudio.app', origin: 'https://dawnsci.dawnstudio.app' },
+      localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+      navigator: { doNotTrack: opts.dnt || null, sendBeacon: (u, b) => { sent.push([u, b.body]); return true; } },
+      Blob: function (parts) { this.body = parts.join(''); }, fetch: (u, o) => { sent.push([u, o.body]); return Promise.resolve(); },
+      crypto: { randomUUID: () => 'uuid-' + (++n) }, innerWidth: 1200, setInterval: () => 1, clearInterval: () => {},
+      document: { documentElement: { lang: 'en' }, visibilityState: 'visible', addEventListener: listen(doc) }, addEventListener: listen(win)
+    };
+    ctx.window = ctx;
+    let threw = null; try { vm.runInNewContext(src, ctx); } catch (e) { threw = e; }
+    const fire = (m, t, e) => (m[t] || []).forEach(f => f(e || {}));
+    return { threw, store, DA: ctx.DA, win: (t, e) => fire(win, t, e), doc: (t, e) => fire(doc, t, e),
+      events: () => { ctx.DA.flush(); return sent.reduce((a, s) => a.concat(JSON.parse(s[1]).batch), []); }, sent };
+  };
+  let p = load(), ev = p.events();
+  ok(!p.threw && ev.map(e => e.event).join() === 'session_start,pageview' && p.sent.every(s => s[0] === 'https://us.i.posthog.com/batch/'), 'analytics: first visit sends session_start + pageview to PostHog only');
+  ok(ev.every(e => e.properties.$ip === '0.0.0.0' && e.properties.$geoip_disable === true && e.properties.$process_person_profile === false && e.properties.game === 'dawnsci' && e.properties.product_type === 'site'), 'analytics: every event blanks the IP, disables geo-IP and person profiles');
+  ok(!JSON.stringify(ev).includes('secret'), 'analytics: the search query in the URL never leaves the page');
+  p.DA.track('x', { $ip: '1.2.3.4', $set: { email: 'a@b.co' }, keep: 1 });
+  const x = p.events().find(e => e.event === 'x');
+  ok(x && x.properties.$ip === '0.0.0.0' && !('$set' in x.properties) && x.properties.keep === 1, 'analytics: caller props cannot override $-reserved guardrails');
+
+  [['Do-Not-Track', { dnt: '1' }], ['a saved opt-out', { store: { 'dawn-analytics-off': '1' } }]].forEach(([why, o]) => {
+    const q = load(o);
+    q.DA.track('x'); q.win('error', { message: 'boom' }); q.win('pagehide');
+    ok(!q.threw && q.events().length === 0 && !('dawn-anon-id' in q.store), 'analytics: ' + why + ' → nothing sent, no ID stored');
+  });
+  p = load(); p.events(); p.DA.setOptOut(true);
+  const atOptOut = p.events().length;
+  p.DA.track('x'); p.win('pagehide');
+  ok(p.events().length === atOptOut && p.store['dawn-analytics-off'] === '1' && !('dawn-anon-id' in p.store), 'analytics: opting out mid-session stops sending and deletes the ID');
+  p = load(); p.events();
+  const oldId = p.store['dawn-anon-id'], newId = p.DA.resetId(); p.DA.track('after');
+  ok(newId && newId !== oldId && p.events().find(e => e.event === 'after').distinct_id === newId, 'analytics: resetId starts a new anonymous ID');
+
+  p = load();
+  p.win('error', { message: 'Uncaught Error: bad "my secret text" from joe@mail.com id 1234567 at https://a.example/x?token=abc', filename: 'https://dawnsci.dawnstudio.app/oracle.js?v=tok', lineno: 3, colno: 4 });
+  const er = p.events().find(e => e.event === 'error');
+  ok(er && !/my secret|joe@|1234567|token=|tok/.test(JSON.stringify(er.properties)) && er.properties.source === '/oracle.js' && er.properties.line === 3, 'analytics: error text is scrubbed of quoted text, e-mail, long numbers and URL queries');
+  for (let i = 0; i < 9; i++) p.win('error', { message: 'different ' + String.fromCharCode(97 + i) });
+  ok(p.events().filter(e => e.event === 'error').length === 5, 'analytics: at most 5 error events per page load');
+
+  p = load();
+  const link = (href, cta) => { const el = { href, parentNode: null, getAttribute: k => (k === 'data-cta' ? cta || null : null) }; el.closest = () => el; return { target: el }; };
+  p.doc('click', link('https://www.bipm.org/en/x?y=1')); p.doc('click', link('https://dawnsci.dawnstudio.app/#c-c')); p.doc('click', link('https://dawnsci.dawnstudio.app/', 'try'));
+  ev = p.events();
+  ok(ev.filter(e => e.event === 'outbound').map(e => e.properties.dest).join() === 'www.bipm.org', 'analytics: outbound records only another host, host name only');
+  ok(ev.filter(e => e.event === 'cta_click').map(e => e.properties.cta_id).join() === 'try', 'analytics: cta_click records data-cta');
+  p.win('pagehide');
+  ok(p.events().some(e => e.event === 'session_end'), 'analytics: session_end is flushed before the page goes');
+}
+
+// scripts/dawn-chrome.mjs is a CI gate: it must never pass silently. fetch is stubbed by a preload, so no network.
+{
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dawnsci-test-'));
+  try {
+    const pre = path.join(dir, 'pre.cjs');
+    fs.writeFileSync(pre, 'globalThis.fetch = async () => ({ ok: process.env.T_STATUS === "200", status: Number(process.env.T_STATUS), text: async () => process.env.T_BODY });');
+    const chrome = (status, body, ...args) => spawnSync(process.execPath, ['-r', pre, path.join(__dirname, 'scripts', 'dawn-chrome.mjs'), ...args],
+      { encoding: 'utf8', env: Object.assign({}, process.env, { T_STATUS: String(status), T_BODY: body }) });
+    let c = chrome(200, 'console.log("dawn-chrome: OK " + process.argv.slice(2).join("|"))');
+    ok(c.status === 0 && c.stdout.trim() === 'dawn-chrome: OK check|' + __dirname, 'dawn-chrome wrapper: defaults to check, passes the repo root, exits 0 on OK (' + c.stdout.trim() + c.stderr + ')');
+    c = chrome(503, '');
+    ok(c.status === 1 && /HTTP 503/.test(c.stderr), 'dawn-chrome wrapper: component not fetchable → exit 1, says why');
+    c = chrome(200, '');
+    ok(c.status === 1 && /did not run/.test(c.stderr), 'dawn-chrome wrapper: check that exits 0 without saying OK is a failure');
+    c = chrome(200, 'console.error("drift"); process.exit(3)', 'check');
+    ok(c.status === 3 && /drift/.test(c.stderr), 'dawn-chrome wrapper: the component\'s exit code and stderr pass through');
+    c = chrome(200, 'console.log(process.argv[2])', 'sync');
+    ok(c.status === 0 && c.stdout.trim() === 'sync', 'dawn-chrome wrapper: sync is forwarded and needs no OK line');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// MCP handler, edge input an agent client can really send: never throw, never answer a number by accident.
+{
+  const req = (params, id) => M.handle({ jsonrpc: '2.0', id: id === undefined ? 1 : id, method: 'tools/call', params }, {});
+  const ask = args => req({ name: 'dawnsci_ask', arguments: args }).result;
+  [['c'], 'c', 42, null, { quantity: 42 }, { quantity: ['c'] }, { quantity: null }, { quantity: '   ' }, { quantity: 'z'.repeat(201) }].forEach(a => {
+    const r = ask(a); ok(r && r.isError === true && !('structuredContent' in r), 'mcp: malformed arguments → isError, no answer: ' + JSON.stringify(a).slice(0, 40));
+  });
+  const edge = ask({ quantity: 'z'.repeat(200) });
+  ok(edge.isError === false && edge.structuredContent.reason === 'no-match', 'mcp: exactly 200 characters is still a question');
+  [undefined, null, 'x', [], {}].forEach(p => ok(req(p).error.code === -32602, 'mcp: tools/call without a tool name → -32602: ' + JSON.stringify(p)));
+  ok(req({ name: 'nope' }, 0).id === 0 && req({ name: 'nope' }, 'abc').id === 'abc', 'mcp: id 0 and string ids are echoed, not dropped');
+  [null, 1, 'x', {}, { jsonrpc: '1.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', id: 1, method: 5 }].forEach(m => ok(M.handle(m).error.code === -32600, 'mcp: not a JSON-RPC 2.0 request → -32600: ' + JSON.stringify(m)));
+  ok(M.handle([{ jsonrpc: '2.0', id: 1, method: 'ping' }]).error.code === -32600, 'mcp: batches rejected');
+  ok(M.handle({ jsonrpc: '2.0', id: 9, result: {} }) === null && M.handle({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'dawnsci_ask', arguments: { quantity: 'c' } } }) === null, 'mcp: responses and notifications get no reply');
+}
+
+// CLI text formatting, in-process: every graded entry and refusal in both languages.
+{
+  const C = require('./cli.js');
+  ['en', 'zh'].forEach(L => {
+    const bad = O.graded().filter(e => {
+      const t = C.text(O.ask(e.id), L);
+      return !(t.includes(e[L]) && t.includes(e.value) && (!e.unit || t.includes(e.unit)) && t.includes(e.basis[L]) && t.includes(e.src || (L === 'zh' ? '計算（見依據）' : 'computed (see basis)')) &&
+        t.includes(e.exact ? (L === 'zh' ? '精確' : 'exact') : e.unc[L]) && t.includes('#c-' + e.id) && !/undefined|null|\[object/.test(t));
+    }).map(e => e.id);
+    ok(bad.length === 0, 'cli text (' + L + '): every graded entry prints name, value, unit, exactness or uncertainty, basis, source, link: ' + bad);
+    O.REFUSED.forEach(r => { const t = C.text(O.ask(r.id), L); ok(t.includes(r.why[L]) && t.includes(r[L]) && t.startsWith(L === 'zh' ? 'R — 拒答' : 'R — refused'), 'cli text (' + L + '): refusal ' + r.id + ' gives its reason'); });
+    const amb = O.ask('constant'), t = C.text(amb, L);
+    ok(amb.candidates.every(k => t.includes(k.id) && t.includes(k[L])), 'cli text (' + L + '): ambiguous lists every candidate');
+  });
+  const pr = C.parse(['ask', 'speed', 'of', 'light', '--lang=zh', '--json']);
+  ok(pr.cmd === 'ask' && pr.words.join(' ') === 'speed of light' && pr.lang === 'zh' && pr.json && !pr.bad, 'cli parse: unquoted words joined, --lang=zh, flags after words');
+  ok(C.parse(['ask', 'c', '--lang']).bad && C.parse(['ask', 'c', '--lang=']).bad, 'cli parse: --lang without a value is a usage error');
+  const lz = cli('list', '--lang', 'zh');
+  ok(lz.status === 0 && lz.stdout.trim().split('\n').length === O.graded().length && /真空光速/.test(lz.stdout), 'cli list --lang zh: one line per graded entry in 繁中');
+}
+
+// Extremes: a Grade A answer must be finite and not a rounding artefact. Outside the fuzz ranges above.
+{
+  const finite = r => Object.keys(r).every(k => typeof r[k] !== 'number' || isFinite(r[k]));
+  [5e-324, 1e-300, 1e300, Number.MAX_VALUE].forEach(r => { const a = O.il.loss({ r }); ok(a.grade === 'A' && finite(a) && a.loss >= -1 && a.loss < 0, 'il.loss stays finite in [−1, 0) at r=' + r); });
+  // KNOWN BUGS (reported 2026-12-21, not fixed here).
+  [{ x: 1e200, y: 1e200, out: 1 }, { x: 1, y: 1e308, out: 0.99999 }].forEach(a => { const r = O.xyk.swap(a); known(r.grade === 'R' || finite(r), 'xyk.swap answers Grade A with Infinity instead of refusing: ' + JSON.stringify(a)); });
+  const tiny = O.xyk.swap({ x: 1e-200, y: 1e-200, out: 1e-201 });
+  known(tiny.grade === 'R' || tiny.pay > 0, 'xyk.swap underflow: Grade A, pay 0 for a non-zero amount out');
+  const t1 = O.apy.fromRate({ rate: 1e-17, n: 1 }), t2 = O.apy.fromRate({ rate: 1e-10, n: 1 });
+  known(t1.grade === 'R' || t1.apy > 0, 'apy.fromRate: rate 1e-17 → Grade A with apy 0 (growth − 1 cancels)');
+  known(t2.grade === 'R' || rel(t2.apy, 1e-10) < 1e-12, 'apy.fromRate: rate 1e-10, n 1 → apy off by ' + rel(t2.apy, 1e-10).toExponential(1) + ' relative (growth − 1 cancels)');
+  // A lone substring hit is served as a Grade A answer to a different question.
+  [['newton', 'g'], ['kelvin', 'zeroc'], ['gold', 'phi'], ['volt', 'ev'], ['speed', 'c']].forEach(([q, id]) => { const r = O.ask(q); known(r.grade === 'R' || r.id !== id, 'ask("' + q + '") is answered Grade A with "' + (r.quantity || {}).en + '"'); });
+}
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
