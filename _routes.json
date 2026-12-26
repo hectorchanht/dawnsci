@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "include": [
+    "/*"
+  ],
+  "exclude": [
+    "/",
+    "/404",
+    "/cli.js",
+    "/dawn-chrome.json",
+    "/favicon.svg",
+    "/llms.txt",
+    "/mcp.js",
+    "/og.png",
+    "/oracle.js"
+  ]
+}

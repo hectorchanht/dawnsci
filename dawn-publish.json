@@ -1,0 +1,8 @@
+{
+  "host": "dawnsci.dawnstudio.app",
+  "functions": [],
+  "private": [
+    "mcp-sdk-check.js"
+  ],
+  "public": {}
+}
