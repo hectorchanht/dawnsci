@@ -1,4 +1,5 @@
-// DawnSci seam tests — run: node test.js   (add --live to also check the deployed site)
+// DawnSci seam tests — run: node test.js   (add --live to also check the deployed site and the sources,
+// --browser to also open the page in headless Chrome; --live includes --browser)
 // Fails if: an entry is not Grade A, a source is not primary, a measured value lacks uncertainty,
 // a refused item carries a number, a shown value drifts from its own number or from physics/maths,
 // the page stops loading the oracle, or STATUS stops matching the data.
@@ -945,14 +946,14 @@ const publishGate = (async () => {
 // Every CODATA value against NIST's own 2022 table (https://physics.nist.gov/cuu/Constants/Table/allascii.txt,
 // value and uncertainty columns copied as printed, read 2026-12-28). The checks above compare an entry with itself
 // or with its neighbours, so a constant mistyped in both `value` and `num` would pass them.
+const NIST = {
+  c: ['299 792 458', '(exact)', 'm/s'], h: ['6.626 070 15 e-34', '(exact)', 'J s'], e: ['1.602 176 634 e-19', '(exact)', 'C'], k: ['1.380 649 e-23', '(exact)', 'J/K'],
+  na: ['6.022 140 76 e23', '(exact)', 'mol⁻¹'], cs: ['9 192 631 770', '(exact)', 'Hz'], kcd: ['683', '(exact)', 'lm/W'], r: ['8.314 462 618...', '(exact)', 'J mol⁻¹ K⁻¹'],
+  f: ['96 485.332 12...', '(exact)', 'C/mol'], sigma: ['5.670 374 419... e-8', '(exact)', 'W m⁻² K⁻⁴'], ev: ['1.602 176 634 e-19', '(exact)', 'J'],
+  g: ['6.674 30 e-11', '0.000 15 e-11', 'm³ kg⁻¹ s⁻²'], alpha: ['7.297 352 5643 e-3', '0.000 000 0011 e-3', '(dimensionless)'], me: ['9.109 383 7139 e-31', '0.000 000 0028 e-31', 'kg'],
+  mp: ['1.672 621 925 95 e-27', '0.000 000 000 52 e-27', 'kg'], gn: ['9.806 65', '(exact)', 'm/s²'], atm: ['101 325', '(exact)', 'Pa']
+};
 {
-  const NIST = {
-    c: ['299 792 458', '(exact)', 'm/s'], h: ['6.626 070 15 e-34', '(exact)', 'J s'], e: ['1.602 176 634 e-19', '(exact)', 'C'], k: ['1.380 649 e-23', '(exact)', 'J/K'],
-    na: ['6.022 140 76 e23', '(exact)', 'mol⁻¹'], cs: ['9 192 631 770', '(exact)', 'Hz'], kcd: ['683', '(exact)', 'lm/W'], r: ['8.314 462 618...', '(exact)', 'J mol⁻¹ K⁻¹'],
-    f: ['96 485.332 12...', '(exact)', 'C/mol'], sigma: ['5.670 374 419... e-8', '(exact)', 'W m⁻² K⁻⁴'], ev: ['1.602 176 634 e-19', '(exact)', 'J'],
-    g: ['6.674 30 e-11', '0.000 15 e-11', 'm³ kg⁻¹ s⁻²'], alpha: ['7.297 352 5643 e-3', '0.000 000 0011 e-3', '(dimensionless)'], me: ['9.109 383 7139 e-31', '0.000 000 0028 e-31', 'kg'],
-    mp: ['1.672 621 925 95 e-27', '0.000 000 000 52 e-27', 'kg'], gn: ['9.806 65', '(exact)', 'm/s²'], atm: ['101 325', '(exact)', 'Pa']
-  };
   const num = t => Number(t.replace('...', '').replace(/ /g, ''));
   Object.keys(NIST).forEach(id => {
     const x = byId(id), [value, unc, unit] = NIST[id];
@@ -981,6 +982,142 @@ const publishGate = (async () => {
   });
 }
 
+// --- coverage burn 2026-12-29: the last self-compared constants, real browser, live sources, shipped install ---
+// Five constants are not in NIST's CODATA table, so the block above cannot pin them. Figures copied from their own source,
+// read 2026-12-29: SI Brochure 9th ed. (EN PDF: Table 8, and the kelvin definition for 0 °C) and NIST SP 811 appendix B.8.
+{
+  const PINNED = {
+    zeroc: ['273.15', 'K', 'SI Brochure: t/°C = T/K − 273.15'], au: ['149 597 870 700', 'm', 'SI Brochure Table 8: 1 au = 149 597 870 700 m'],
+    litre: ['0.001', 'm³', 'SI Brochure Table 8: 1 L = 1 dm³ = 10⁻³ m³'], day: ['86 400', 's', 'SI Brochure Table 8: 1 d = 86 400 s'], inch: ['0.0254', 'm', 'NIST SP 811 B.8: inch → 2.54 E-02 m']
+  };
+  Object.keys(PINNED).forEach(id => {
+    const x = byId(id), [value, unit, from] = PINNED[id];
+    ok(x.num === Number(value.replace(/ /g, '')) && x.value === value && x.unit === unit && x.exact === true, 'pinned to its source: ' + id + ' = ' + value + ' ' + unit + ' (' + from + '; oracle: ' + x.value + ' ' + x.unit + ')');
+  });
+  const loose = O.graded().filter(x => x.cat !== 'math' && !(x.id in NIST) && !(x.id in PINNED)).map(x => x.id);
+  ok(loose.length === 0, 'every non-mathematics constant is pinned to a figure read from its source: missing ' + loose);
+}
+
+// The real page in headless Chrome, driven over --remote-debugging-pipe (no dependency). The repo is served from
+// 127.0.0.1 through the publish allowlist, and every other host is unresolvable, so no analytics event leaves.
+async function browser() {
+  const { spawn } = require('child_process'), http = require('http'), os = require('os');
+  const bin = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(f => f && fs.existsSync(f));
+  if (!bin) { // CI runners ship Chrome: there, a missing browser is a failure and not a silent skip.
+    ok(!process.env.CI, 'browser: no Chrome found on the CI runner');
+    return console.log('SKIPPED browser checks: no Chrome found (set CHROME_BIN)');
+  }
+  const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8' };
+  const server = http.createServer((q, res) => {
+    const p = new URL(q.url, 'http://x').pathname, file = path.join(__dirname, p === '/' ? 'index.html' : p);
+    if (!mw.isPublic(p) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' }); res.end(fs.readFileSync(file));
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dawnsci-chrome-'));
+  const chrome = spawn(bin, ['--headless=new', '--remote-debugging-pipe', '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check', '--disable-gpu',
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'].concat(process.env.CI ? ['--no-sandbox'] : [], 'about:blank'), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const waiting = new Map(), events = [];
+  let seq = 0, buf = '', dead = null;
+  const die = e => { dead = dead || e; waiting.forEach(w => w.reject(dead)); waiting.clear(); };
+  chrome.on('error', die); chrome.on('exit', code => die(new Error('Chrome exited early (' + code + ')')));
+  chrome.stdio[3].on('error', die);
+  chrome.stdio[4].setEncoding('utf8').on('data', d => {
+    const parts = (buf += d).split('\0'); buf = parts.pop();
+    parts.forEach(t => { const m = JSON.parse(t), w = waiting.get(m.id); if (!w) return void events.push(m); waiting.delete(m.id); m.error ? w.reject(new Error(m.error.message)) : w.resolve(m.result); });
+  });
+  const send = (method, params, sessionId) => new Promise((resolve, reject) => {
+    if (dead) return reject(dead);
+    const id = ++seq, timer = setTimeout(() => { waiting.delete(id); reject(new Error(method + ' timed out')); }, 20000);
+    waiting.set(id, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } });
+    chrome.stdio[3].write(JSON.stringify({ id, method, params: params || {}, sessionId }) + '\0');
+  });
+  try {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const tab = (m, p) => send(m, p, sessionId);
+    const js = async expression => {
+      const r = await tab('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception && r.exceptionDetails.exception.description || r.exceptionDetails.text);
+      return r.result.value;
+    };
+    await tab('Page.enable'); await tab('Runtime.enable'); await tab('Log.enable');
+    const open = async (url, width) => {
+      await tab('Emulation.setDeviceMetricsOverride', { width, height: 640, deviceScaleFactor: 1, mobile: width < 600 });
+      await tab('Page.navigate', { url: 'about:blank' });
+      events.length = 0;
+      await tab('Page.navigate', { url: origin + url });
+      for (let i = 0; i < 100 && !(await js('location.href !== "about:blank" && document.readyState === "complete"')); i++) await new Promise(r => setTimeout(r, 100));
+    };
+    // Uncaught errors, console.error, and any failed load from our own origin. Failed loads from other hosts are ours: they are blocked above.
+    const problems = () => events.map(m => m.method === 'Runtime.exceptionThrown' ? 'exception: ' + (m.params.exceptionDetails.exception || {}).description
+      : m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error' ? 'console.error: ' + m.params.args.map(a => a.value || a.description).join(' ')
+      : m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && (m.params.entry.source !== 'network' || (m.params.entry.url || '').startsWith(origin)) ? m.params.entry.text + ' ' + m.params.entry.url : null).filter(Boolean);
+    const wide = () => js('document.documentElement.scrollWidth - document.documentElement.clientWidth');
+    const rows = () => js('document.querySelectorAll("#oracleRows tr[id]").length');
+    for (const width of [320, 1280]) {
+      for (const [url, lang, count] of [['/', 'en', O.graded().length], ['/?q=planck&lang=zh', 'zh', O.graded().filter(x => O.matches(x, 'planck')).length], ['/#c-g', 'en', O.graded().length]]) {
+        await open(url, width);
+        const at = 'browser ' + width + 'px ' + url + ': ', bad = problems(), over = await wide(), n = await rows();
+        ok(bad.length === 0, at + 'no console error (' + bad.join(' | ') + ')');
+        ok(over === 0, at + 'no sideways scroll (' + over + ' px too wide)');
+        ok(n === count && count > 0, at + n + ' rows shown, expected ' + count);
+        ok((await js('document.documentElement.lang')).startsWith(lang), at + 'document language is ' + lang);
+      }
+      ok(await js('(() => { const b = document.getElementById("c-g").getBoundingClientRect(); return b.top < innerHeight && b.bottom > 0; })()'), 'browser ' + width + 'px /#c-g: the linked constant is scrolled into view');
+    }
+    // Real keyboard input and a real click, at phone width.
+    await open('/', 320);
+    await js('document.getElementById("q").focus()');
+    await tab('Input.insertText', { text: '光速' });
+    ok(await rows() === 1 && await js('!!document.getElementById("c-c") && new URLSearchParams(location.search).get("q") === "光速"'), 'browser: typing 光速 leaves only c and puts it in ?q');
+    const hit = await js('(() => { const b = document.getElementById("langBtn"); b.scrollIntoView(); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()');
+    for (const type of ['mousePressed', 'mouseReleased']) await tab('Input.dispatchMouseEvent', Object.assign({ type, button: 'left', clickCount: 1 }, hit));
+    ok(await js('document.documentElement.lang.startsWith("zh") && document.getElementById("c-c").textContent.includes("真空光速")') && await rows() === 1, 'browser: clicking the language button switches to 繁中 and keeps the search');
+    ok(problems().length === 0 && await wide() === 0, 'browser: still no error or sideways scroll after typing and switching (' + problems().join(' | ') + ')');
+  } catch (e) {
+    ok(false, 'browser: run completed (' + (e && e.message) + ')');
+  } finally {
+    const gone = chrome.exitCode !== null || chrome.pid === undefined ? null : new Promise(r => chrome.once('exit', r));
+    chrome.kill(); await gone; server.close();
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+// Outside facts that can change without a commit: NIST's table, the source links, and the install command in the README.
+async function liveSources() {
+  const get = async u => { try { const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30000) }); return { status: r.status, text: await r.text() }; } catch (e) { return { status: 0, text: '', err: String(e.cause && e.cause.code || e.name) }; } };
+  // Only "gone" fails (404, 410, unknown host). A refusal or outage (403, 429, 5xx, timeout) says nothing about the link, so it is printed as unverified.
+  const gone = r => r.status === 404 || r.status === 410 || r.err === 'ENOTFOUND';
+  for (const u of new Set(O.graded().map(x => x.src).filter(Boolean))) {
+    const r = await get(u);
+    if (r.status !== 200 && !gone(r)) console.log('UNVERIFIED source link ' + u + ' (HTTP ' + r.status + ' ' + (r.err || '') + ')');
+    else ok(r.status === 200, 'source link still opens: ' + u + ' (HTTP ' + r.status + ' ' + (r.err || '') + ')');
+  }
+  const NAMES = { c: 'speed of light in vacuum', h: 'Planck constant', e: 'elementary charge', k: 'Boltzmann constant', na: 'Avogadro constant', cs: 'hyperfine transition frequency of Cs-133', kcd: 'luminous efficacy',
+    r: 'molar gas constant', f: 'Faraday constant', sigma: 'Stefan-Boltzmann constant', ev: 'electron volt', g: 'Newtonian constant of gravitation', alpha: 'fine-structure constant', me: 'electron mass', mp: 'proton mass',
+    gn: 'standard acceleration of gravity', atm: 'standard atmosphere' };
+  const t = await get('https://physics.nist.gov/cuu/Constants/Table/allascii.txt');
+  if (t.status !== 200 && !gone(t)) console.log('UNVERIFIED NIST table (HTTP ' + t.status + ' ' + (t.err || '') + ')');
+  else {
+    ok(/2022 CODATA adjustment/.test(t.text), "NIST's table is still the 2022 CODATA adjustment (a newer release means every measured value needs a re-read)");
+    const table = new Map(t.text.split('\n').map(l => l.trim().split(/\s{2,}/)).map(([name, value, unc]) => [name, [value, unc]]));
+    Object.keys(NIST).forEach(id => ok(NAMES[id] && String(table.get(NAMES[id])) === String(NIST[id].slice(0, 2)), "NIST's current table: " + id + ' is still ' + NIST[id].slice(0, 2) + ' (now: ' + table.get(NAMES[id]) + ')'));
+  }
+  // The README's command, from an empty folder, as a stranger runs it: GitHub → npx → bin.
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'dawnsci-npx-'));
+  const npx = (args, input) => spawnSync('npx', ['-y', 'github:hectorchanht/dawnsci', ...args], { cwd: dir, input, encoding: 'utf8', timeout: 120000 });
+  try {
+    const a = npx(['ask', 'G', '--json']);
+    ok(a.status === 0 && a.stdout === cli('ask', 'G', '--json').stdout, 'npx github:hectorchanht/dawnsci ask G --json answers the same as this repo (exit ' + a.status + ') ' + a.stderr.slice(-200));
+    ok(npx(['ask', 'hubble']).status === 1, 'npx … ask hubble refuses with exit 1');
+    const m = npx(['mcp'], [rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } }, 1), call(2, { quantity: 'c' })].join('\n') + '\n');
+    let last = null; try { last = JSON.parse(m.stdout.trim().split('\n').pop()); } catch (_) {}
+    ok(last && last.id === 2 && last.result.structuredContent.num === 299792458, 'npx … mcp starts the server and answers c: ' + m.stdout.slice(-200) + m.stderr.slice(-200));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
@@ -1006,7 +1143,8 @@ async function live() {
 mcpServe.then(out => {
   const rs = out.split('\n').filter(Boolean).map(l => JSON.parse(l));
   ok(rs.length === 2 && rs[0].id === 1 && rs[1].result.structuredContent.id === 'c', 'mcp serve(): CRLF lines in-process, blank lines skipped, one reply each');
-}).then(() => publishGate).then(() => process.argv.includes('--live') ? live() : null).then(() => {
+}).then(() => publishGate).then(() => process.argv.includes('--live') ? live().then(liveSources) : null)
+  .then(() => process.argv.includes('--live') || process.argv.includes('--browser') ? browser() : null).then(() => {
   console.log(passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 });
