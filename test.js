@@ -82,6 +82,8 @@ d = stubDoc(); O.render(d, 'zh', 'zzzz');
 ok(/拒答/.test(d.els.oracleRows.innerHTML) && /0 \/ 25/.test(d.els.oracleCount.textContent), 'render: empty search says it refuses, in 繁中');
 d = stubDoc(); O.render(d, 'en', '<img src=x>');
 ok(!/<img/.test(d.els.oracleRows.innerHTML), 'render: search text is escaped');
+d = stubDoc(); O.render(d, 'zh', '<img src=x>');
+ok(!/<img/.test(d.els.oracleRows.innerHTML), 'render: search text is escaped in 繁中');
 
 // --- page wiring --------------------------------------------------------------------------
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
@@ -870,6 +872,115 @@ function known(cond, name) { if (cond) passed++; else console.log('KNOWN BUG (op
   [['newton', 'g'], ['kelvin', 'zeroc'], ['gold', 'phi'], ['volt', 'ev'], ['speed', 'c']].forEach(([q, id]) => { const r = O.ask(q); known(r.grade === 'R' || r.id !== id, 'ask("' + q + '") is answered Grade A with "' + (r.quantity || {}).en + '"'); });
 }
 
+// --- coverage gap pass 2026-12-29: publish gate, whole page, bilingual parity, README.en.md ---
+// functions/_middleware.js decides what the world can read. It is an ES module importing JSON, which plain Node
+// cannot load on every supported version, so its own source is evaluated here with the two imports passed in.
+const routes = require('./_routes.json'), publishCfg = require('./dawn-publish.json');
+const PRIVATE_PATHS = ['/README.md', '/README.en.md', '/test.js', '/package.json', '/mcp-sdk-check.js', '/_routes.json', '/dawn-publish.json', '/functions/_middleware.js', '/scripts/dawn-chrome.mjs', '/.planning/audits/drift-2026-12-29.md', '/.github/workflows/test.yml', '/.git/config', '/nope'];
+const mw = (() => {
+  const src = fs.readFileSync(path.join(__dirname, 'functions', '_middleware.js'), 'utf8')
+    .replace(/^import (\w+) from '\.\.\/([\w-]+\.json)';$/gm, "const $1 = json['$2'];").replace(/^export /gm, '');
+  return new Function('json', src + '\nreturn { isPublic, publish, onRequest };')({ '_routes.json': routes, 'dawn-publish.json': publishCfg });
+})();
+const publishGate = (async () => {
+  ok(mw.onRequest === mw.publish && routes.include.includes('/*'), 'publish gate: the middleware is exported to Pages and runs on every path');
+  routes.exclude.forEach(p => ok(mw.isPublic(p) && (p === '/' || fs.existsSync(path.join(__dirname, p)) || fs.existsSync(path.join(__dirname, p + '.html'))), 'publish gate: allowlisted path is public and exists in the repo: ' + p));
+  ['index.html', '404.html'].forEach(f => {
+    const refs = [...fs.readFileSync(path.join(__dirname, f), 'utf8').matchAll(/(?:src|href)="(\/[^/"#?][^"#?]*|\/)"/g)].map(m => m[1]);
+    ok(refs.length > 0 && refs.every(mw.isPublic), f + ': every same-site src/href is on the allowlist: ' + refs.filter(p => !mw.isPublic(p)));
+  });
+  const run = async (p, method) => {
+    const seen = { next: 0, asset: null };
+    const res = await mw.onRequest({ request: new Request('https://dawnsci.dawnstudio.app' + p, { method: method || 'GET' }),
+      next: () => { seen.next++; return new Response('served'); }, env: { ASSETS: { fetch: async u => { seen.asset = String(u); return new Response('NOT FOUND PAGE'); } } } });
+    return Object.assign(seen, { res, body: await res.text() });
+  };
+  for (const p of PRIVATE_PATHS) {
+    const g = await run(p);
+    ok(g.next === 0 && g.res.status === 404 && g.body === 'NOT FOUND PAGE' && g.asset === 'https://dawnsci.dawnstudio.app/404', 'publish gate: private path answers 404 with the not-found page, never the file: ' + p);
+  }
+  for (const p of ['/', '/index.html', '/?q=planck', '/oracle.js?t=1', '/llms.txt', '/404.html']) {
+    const g = await run(p);
+    ok(g.next === 1 && g.res.status === 200 && g.asset === null, 'publish gate: public path is passed through: ' + p);
+  }
+  const h404 = await run('/README.md', 'HEAD');
+  ok(h404.res.status === 404 && h404.body === '' && h404.res.headers.get('cache-control') === 'no-store' && h404.res.headers.get('x-content-type-options') === 'nosniff', 'publish gate: HEAD 404 has no body; 404s are not cached');
+})();
+
+// Whole page together: the shipped bootstrap script + the real oracle.js, loaded as a browser loads it (`window`,
+// no `module`) + the page's real data-en / data-zh texts. The 'page boot' block above stubs all three; ids,
+// language fallback, storage errors and scrolling are covered there.
+{
+  const vm = require('vm');
+  const pageJs = html.match(/<script>(\(function\(\)\{var P=new URLSearchParams[\s\S]*?)<\/script>/)[1];
+  const oracleSrc = fs.readFileSync(path.join(__dirname, 'oracle.js'), 'utf8');
+  const texts = [...html.matchAll(/<[a-z][^>]*\sdata-en="([^"]*)"[^>]*>/g)].map(m => ({ en: m[1], zh: (/\sdata-zh="([^"]*)"/.exec(m[0]) || [])[1] }));
+  ok(texts.length > 0 && texts.every(t => t.en.trim() && t.zh && t.zh.trim()), 'every translated element has both languages (a missing data-zh would show nothing)');
+  const open = (url, noOracle) => {
+    const els = {}, store = {};
+    const nodes = texts.map(t => ({ textContent: '', getAttribute: k => (k === 'data-en' ? t.en : k === 'data-zh' ? t.zh : null) }));
+    const get = id => els[id] || (html.includes('id="' + id + '"') ? (els[id] = { innerHTML: '', textContent: '', value: '', on: {}, addEventListener(t, f) { this.on[t] = f; } }) : null);
+    const ctx = { URL, URLSearchParams, location: new URL(url, 'https://dawnsci.dawnstudio.app'),
+      localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
+      history: { replaceState: (a, b, u) => { ctx.location = new URL(u, ctx.location); } },
+      document: { documentElement: { lang: '' }, getElementById: get, querySelectorAll: s => (s === '[data-en]' ? nodes : []) } };
+    ctx.window = ctx;
+    let threw = null;
+    try { vm.createContext(ctx); if (!noOracle) vm.runInContext(oracleSrc, ctx); vm.runInContext(pageJs, ctx); } catch (e) { threw = e; }
+    return { threw, get, shows: L => nodes.every((x, i) => x.textContent === texts[i][L]), href: () => ctx.location.pathname + ctx.location.search + ctx.location.hash,
+      rows: () => (get('oracleRows').innerHTML.match(/<tr id=/g) || []).length, type: v => { get('q').value = v; get('q').on.input(); }, toggle: () => get('langBtn').onclick() };
+  };
+  let p = open('/');
+  ok(!p.threw && p.shows('en') && p.rows() === O.graded().length && p.get('fnRows').innerHTML.includes('f-xyk-swap') && p.get('refusedList').innerHTML.includes('r-hubble'), 'whole page: opens with every constant, function, refusal and English text (' + p.threw + ')');
+  p.toggle();
+  ok(p.shows('zh') && p.get('oracleRows').innerHTML.includes('真空光速') && p.get('refusedList').innerHTML.includes('哈勃常數'), 'whole page: the language switch retranslates text, table and refusals');
+  p = open('/?utm=x#c-g'); p.type('光速');
+  ok(p.rows() === 1 && new URL(p.href(), 'https://x').searchParams.get('q') === '光速' && p.href().includes('utm=x') && p.href().endsWith('#c-g'), 'whole page: typing filters the real table; ?q keeps other parameters and the hash');
+  p = open('/?q=' + encodeURIComponent('<img src=x onerror=alert(1)>'));
+  ok(!p.threw && p.rows() === 0 && !p.get('oracleRows').innerHTML.includes('<img'), 'whole page: a hostile ?q is escaped');
+  p = open('/', true);
+  ok(!p.threw && p.shows('en'), 'whole page: text still shows if oracle.js fails to load');
+}
+
+// Every CODATA value against NIST's own 2022 table (https://physics.nist.gov/cuu/Constants/Table/allascii.txt,
+// value and uncertainty columns copied as printed, read 2026-12-28). The checks above compare an entry with itself
+// or with its neighbours, so a constant mistyped in both `value` and `num` would pass them.
+{
+  const NIST = {
+    c: ['299 792 458', '(exact)', 'm/s'], h: ['6.626 070 15 e-34', '(exact)', 'J s'], e: ['1.602 176 634 e-19', '(exact)', 'C'], k: ['1.380 649 e-23', '(exact)', 'J/K'],
+    na: ['6.022 140 76 e23', '(exact)', 'mol⁻¹'], cs: ['9 192 631 770', '(exact)', 'Hz'], kcd: ['683', '(exact)', 'lm/W'], r: ['8.314 462 618...', '(exact)', 'J mol⁻¹ K⁻¹'],
+    f: ['96 485.332 12...', '(exact)', 'C/mol'], sigma: ['5.670 374 419... e-8', '(exact)', 'W m⁻² K⁻⁴'], ev: ['1.602 176 634 e-19', '(exact)', 'J'],
+    g: ['6.674 30 e-11', '0.000 15 e-11', 'm³ kg⁻¹ s⁻²'], alpha: ['7.297 352 5643 e-3', '0.000 000 0011 e-3', '(dimensionless)'], me: ['9.109 383 7139 e-31', '0.000 000 0028 e-31', 'kg'],
+    mp: ['1.672 621 925 95 e-27', '0.000 000 000 52 e-27', 'kg'], gn: ['9.806 65', '(exact)', 'm/s²'], atm: ['101 325', '(exact)', 'Pa']
+  };
+  const num = t => Number(t.replace('...', '').replace(/ /g, ''));
+  Object.keys(NIST).forEach(id => {
+    const x = byId(id), [value, unc, unit] = NIST[id];
+    ok(x.num === num(value) && x.unit === unit, 'NIST CODATA 2022 table: ' + id + ' = ' + value + ' ' + unit + ' (oracle: ' + x.num + ' ' + x.unit + ')');
+    const shown = x.exact ? null : ['en', 'zh'].map(L => (/±\s*([\d. ]+?)\s*×\s*10⁻([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/.exec(x.unc[L]) || []));
+    ok(unc === '(exact)' ? x.exact === true : x.exact === false && shown.every(m => m[1] && rel(Number(m[1].replace(/ /g, '') + 'e-' + [...m[2]].map(ch => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(ch)).join('')), num(unc)) < 1e-12),
+      'NIST CODATA 2022 table: ' + id + ' uncertainty ' + unc + ' (oracle: ' + (x.exact ? 'exact' : x.unc.en) + ')');
+  });
+  const unpinned = O.graded().filter(x => /physics\.nist\.gov|si-defining-constants/.test(x.src || '') && !(x.id in NIST)).map(x => x.id);
+  ok(unpinned.length === 0, 'every constant sourced from the SI defining constants or NIST CODATA is pinned to the NIST table: missing ' + unpinned);
+}
+
+// README.md (繁中) and README.en.md are two copies of one document.
+{
+  const zh = fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8'), en = fs.readFileSync(path.join(__dirname, 'README.en.md'), 'utf8');
+  const commands = t => [...t.matchAll(/```sh\n([\s\S]*?)```/g)].map(m => m[1].replace(/\s+#.*$/gm, '').trim()).join('\n');
+  const signatures = t => [...new Set(t.match(/DawnSciOracle\.[\w.]+\([^)]*\)/g))].sort().join('\n');
+  const links = t => [...new Set(t.match(/https:\/\/[\w./#?=-]+/g))].sort().join('\n');
+  ok(commands(en).length > 0 && commands(en) === commands(zh), 'README.en.md and README.md show the same commands');
+  ok(signatures(en) === signatures(zh), 'README.en.md and README.md document the same function signatures');
+  ok(links(en) === links(zh), 'README.en.md and README.md carry the same links');
+  [['README.md', zh], ['README.en.md', en]].forEach(([f, t]) => {
+    const missing = O.FUNCTIONS.map(d => d.id).filter(id => !t.includes('DawnSciOracle.' + id + '('));
+    ok(missing.length === 0, f + ' documents every function: missing ' + missing);
+    ok(new RegExp('\\b' + O.graded().length + ' (個 )?Grade A').test(t), f + ' states the real graded count');
+  });
+}
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
@@ -883,11 +994,19 @@ async function live() {
       ok(llmsProblems(body.toString('utf8')).length === 0, 'live llms.txt names OpenVehicle: ' + llmsProblems(body.toString('utf8')).join('; '));
     }
   }
+  for (const p of PRIVATE_PATHS) {
+    const r = await fetch('https://dawnsci.dawnstudio.app' + p, { redirect: 'manual' });
+    ok(r.status === 404, 'live ' + p + ' is not published (HTTP ' + r.status + ')');
+  }
+  for (const [p, type] of [['/favicon.svg', 'image/svg+xml'], ['/og.png', 'image/png']]) {
+    const r = await fetch('https://dawnsci.dawnstudio.app' + p);
+    ok(r.status === 200 && (r.headers.get('content-type') || '').startsWith(type), 'live ' + p + ' is served as ' + type);
+  }
 }
 mcpServe.then(out => {
   const rs = out.split('\n').filter(Boolean).map(l => JSON.parse(l));
   ok(rs.length === 2 && rs[0].id === 1 && rs[1].result.structuredContent.id === 'c', 'mcp serve(): CRLF lines in-process, blank lines skipped, one reply each');
-}).then(() => process.argv.includes('--live') ? live() : null).then(() => {
+}).then(() => publishGate).then(() => process.argv.includes('--live') ? live() : null).then(() => {
   console.log(passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 });
