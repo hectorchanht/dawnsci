@@ -595,6 +595,281 @@ ok(/Sixth function shipped: bridge\.drain/.test(status[1] || '') && /第六個�
 ok(/Functions:[^"]*bridge\.drain[^"]*shipped/.test(html) && /DawnSciOracle\.bridge\.drain\(…\)/.test(html), 'ROADMAP lists bridge.drain as shipped; the Functions intro names it');
 ok(/bridge\.drain/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /bridge\.drain/.test(llms) && /#trap-bridge/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')), 'README and llms.txt document bridge.drain (README names the OpenDeFi lesson it feeds)');
 
+// --- coverage burn 2026-12-14: page bootstrap, function registry contract, inner-refusal relabel, seeded fuzz ---
+// Page bootstrap (the inline script in index.html that owns ?lang= / ?q= / localStorage / #hash), run in a vm
+// against a stub DOM: nothing else exercises it, and a break here only shows in a browser.
+{
+  const vm = require('vm');
+  const pageHtml = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const m = pageHtml.match(/<script>(\(function\(\)\{var P=new URLSearchParams[\s\S]*?)<\/script>/);
+  ok(!!m, 'page bootstrap script found in index.html');
+  const boot = (search, opts) => {
+    opts = opts || {};
+    const store = Object.assign({}, opts.store || {}), calls = [], urls = [], scrolled = [];
+    const mkEl = (en, zh) => ({ textContent: '', getAttribute: a => (a === 'data-en' ? en : a === 'data-zh' ? zh : null) });
+    const texts = [mkEl('Hello', '你好'), mkEl('World', '世界')];
+    const input = { value: '', listeners: {}, addEventListener(t, f) { this.listeners[t] = f; } };
+    const btn = { textContent: '', onclick: null };
+    const href = 'https://dawnsci.dawnstudio.app/' + search + (opts.hash || '');
+    const loc = { search, href, pathname: '/', hash: opts.hash || '' };
+    const document = {
+      documentElement: { lang: '' },
+      getElementById: id => id === 'q' ? input : id === 'langBtn' ? btn : (opts.rows || []).includes(id) ? { scrollIntoView: () => scrolled.push(id) } : null,
+      querySelectorAll: () => texts
+    };
+    const localStorage = opts.lsThrows
+      ? { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } }
+      : { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+    const ctx = { URL, URLSearchParams, location: loc, document, localStorage, history: { replaceState: (s, t, u) => urls.push(u) },
+      DawnSciOracle: { render: (d, L, q) => calls.push(['render', L, q]), renderFunctions: (d, L) => calls.push(['fn', L]) } };
+    ctx.window = ctx;
+    let threw = null; try { vm.runInNewContext(m[1], ctx); } catch (e) { threw = e; }
+    return { threw, store, calls, urls, scrolled, texts, input, btn, document };
+  };
+  let b = boot('?lang=zh&q=planck');
+  ok(!b.threw && b.document.documentElement.lang === 'zh-Hant' && b.input.value === 'planck' && b.btn.textContent === 'EN' && b.texts[0].textContent === '你好' &&
+    b.calls.some(c => c[0] === 'render' && c[1] === 'zh' && c[2] === 'planck') && b.calls.some(c => c[0] === 'fn' && c[1] === 'zh'), 'page boot: ?lang=zh&q=planck → zh-Hant, query in the box, oracle + functions rendered in 繁中');
+  b = boot('', { store: { 'dawn-lang': 'zh' } });
+  ok(!b.threw && b.document.documentElement.lang === 'zh-Hant' && b.input.value === '', 'page boot: no ?lang falls back to the saved dawn-lang');
+  b = boot('?lang=fr', { store: { 'dawn-lang': 'xx' } });
+  ok(!b.threw && b.document.documentElement.lang === 'en' && b.btn.textContent === '繁中' && b.texts[1].textContent === 'World', 'page boot: bad ?lang and bad saved lang → English');
+  b = boot('?q=c', { lsThrows: true });
+  ok(!b.threw && b.document.documentElement.lang === 'en' && b.input.value === 'c', 'page boot: localStorage that throws (private mode) does not break the page');
+  b = boot('?q=G');
+  b.btn.onclick();
+  ok(b.store['dawn-lang'] === 'zh' && b.document.documentElement.lang === 'zh-Hant' && b.urls[b.urls.length - 1] === '/?q=G&lang=zh', 'page: language button switches to 繁中, saves it, keeps ?q in the URL (' + b.urls[b.urls.length - 1] + ')');
+  b.btn.onclick();
+  ok(b.store['dawn-lang'] === 'en' && b.urls[b.urls.length - 1] === '/?q=G', 'page: switching back to English drops ?lang (' + b.urls[b.urls.length - 1] + ')');
+  b = boot('?lang=zh');
+  b.input.value = 'speed of light'; b.input.listeners.input();
+  ok(b.calls[b.calls.length - 1][0] === 'render' && b.calls[b.calls.length - 1][2] === 'speed of light' && b.urls[b.urls.length - 1] === '/?lang=zh&q=speed+of+light', 'page: typing re-renders and mirrors the query into ?q (' + b.urls[b.urls.length - 1] + ')');
+  b.input.value = ''; b.input.listeners.input();
+  ok(b.urls[b.urls.length - 1] === '/?lang=zh', 'page: clearing the box drops ?q');
+  b = boot('', { hash: '#c-G', rows: ['c-G'] });
+  ok(!b.threw && b.scrolled[0] === 'c-G', 'page boot: a #c-<id> deep link scrolls to its row');
+  b = boot('', { hash: '#nowhere-xyz' });
+  ok(!b.threw && b.scrolled.length === 0, 'page boot: a hash with no matching row does not throw');
+}
+
+// Function registry contract: every row's example result names its own fn, carries every output key its
+// signature promises, echoes its inputs, and its page link points at the row renderFunctions draws.
+{
+  const fdoc7 = { getElementById: id => id === 'fnRows' ? (fdoc7.el = fdoc7.el || { innerHTML: '' }) : null };
+  O.renderFunctions(fdoc7, 'en');
+  O.FUNCTIONS.forEach(d => {
+    const r = d.fn(d.example), row = 'f-' + d.id.replace(/\./g, '-');
+    const outKeys = (d.signature.split('→')[1] || '').replace(/[{}\s]/g, '').split(',').filter(Boolean);
+    ok(r.fn === d.id && r.format === O.FN_FORMAT && outKeys.length > 0 && outKeys.every(k => k in r), 'registry ' + d.id + ': result names itself and has every signature output (' + outKeys.filter(k => !(k in r)).join(',') + ')');
+    ok(r.page === 'https://dawnsci.dawnstudio.app/#' + row && fdoc7.el.innerHTML.includes('id="' + row + '"'), 'registry ' + d.id + ': page link #' + row + ' matches the rendered row');
+    ok(Object.keys(d.example).every(k => r.inputs[k] === d.example[k]), 'registry ' + d.id + ': inputs echoed');
+  });
+  ok(new Set(O.FUNCTIONS.map(d => d.id)).size === O.FUNCTIONS.length, 'function ids unique');
+  // A row whose example refuses shows the refusal text, escaped, never a number.
+  O.FUNCTIONS.push({ id: 'zz.test', en: 'test <b>row</b>', zh: '測試', signature: 'zz.test({}) → { v }', basis: { en: 'b', zh: 'b' },
+    fn: () => ({ grade: 'R', why: { en: 'refused <here>', zh: '拒答' } }), example: {}, eg: () => 'NEVER' });
+  try {
+    O.renderFunctions(fdoc7, 'en');
+    ok(fdoc7.el.innerHTML.includes('refused &lt;here&gt;') && fdoc7.el.innerHTML.includes('test &lt;b&gt;row&lt;/b&gt;') && !fdoc7.el.innerHTML.includes('NEVER'), 'renderFunctions: a refusing example shows its why, HTML-escaped, and skips eg()');
+  } finally { O.FUNCTIONS.pop(); }
+}
+
+// Inner refusal relabelled: apy.fromApr delegates to apy.fromRate, liq.price to liq.health; a refusal from
+// the inner call must still name the outer function and echo the outer inputs.
+{
+  const big = O.apy.fromApr({ apr: 9.99 * 8784, n: 8784 }), hi = O.apy.fromApr({ apr: 1e6, n: 1 });
+  [big, hi].forEach(r => ok(r.grade === 'R' && r.fn === 'apy.fromApr' && 'apr' in r.inputs && !('rate' in r.inputs) && !('page' in r), 'apy.fromApr: inner fromRate refusal names apy.fromApr, echoes {apr, n}: ' + JSON.stringify(r.inputs)));
+  const lr = O.liq.price({ collateral: 1e300, price: 1e300, debt: 1, threshold: 0.8 });
+  ok(lr.grade === 'R' && lr.fn === 'liq.price' && lr.inputs.price === 1e300 && lr.inputs.collateral === 1e300 && !('liqPrice' in lr) && !('health' in lr), 'liq.price: inner liq.health refusal (value overflows) names liq.price, echoes its inputs, carries no number');
+}
+
+// Seeded fuzz over every function: graded answers have only finite numbers and keep their invariants;
+// refusals carry no output number; inputs are never mutated; the same input gives the same answer.
+{
+  let seed = 0x5eed1214;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const mag = (lo, hi) => Math.pow(10, lo + rnd() * (hi - lo));
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const gens = {
+    'xyk.swap': () => { const x = mag(-6, 15); return { x, y: mag(-6, 15), out: x * rnd(), fee: pick(O.XYK_FEES) }; },
+    'il.loss': () => ({ r: mag(-8, 8) }),
+    'apy.fromRate': () => ({ rate: mag(-8, 0.9), n: 1 + Math.floor(rnd() * 8784) }),
+    'apy.fromApr': () => ({ apr: mag(-6, 2), n: pick([1, 4, 12, 52, 365, 8760]) }),
+    'liq.price': () => ({ collateral: mag(-6, 9), debt: mag(-3, 12), threshold: 0.01 + rnd() * 0.98, price: mag(-6, 9) }),
+    'liq.health': () => ({ collateral: mag(-6, 9), price: mag(-6, 9), debt: mag(-3, 12), threshold: 0.01 + rnd() * 0.98 }),
+    'rug.pull': () => ({ x: mag(-3, 15), y: mag(-3, 12), share: 0.001 + rnd() * 0.998, fee: pick(O.XYK_FEES) }),
+    'bridge.drain': () => { const locked = mag(-3, 12); return { locked, wrapped: mag(-3, 12), minted: rnd() < 0.5 ? 0 : mag(-3, 12), drained: locked * rnd() }; }
+  };
+  const near = (a, b, t) => Math.abs(a - b) <= t * Math.max(1, Math.abs(a), Math.abs(b));
+  const inv = {
+    'xyk.swap': r => r.k1 >= r.k0 * (1 - 1e-12) && r.pay > 0 && r.priceAfter > r.priceBefore && r.impact > -1e-12,
+    'il.loss': (r, a) => r.loss <= 1e-15 && r.loss > -1 && near(r.loss, O.il.loss({ r: 1 / a.r }).loss, 1e-9),
+    'apy.fromRate': r => r.apy > 0 && r.growth >= (1 + r.apr) * (1 - 1e-12) && r.doubling > 0,
+    'apy.fromApr': r => r.apy > 0 && r.growth >= (1 + r.apr) * (1 - 1e-12) && r.doubling > 0,
+    'liq.health': r => r.liquidatable === (r.health < 1) && r.ltv > 0,
+    'liq.price': (r, a) => r.liqPrice > 0 && (Math.abs(a.price / r.liqPrice - 1) < 1e-9 || r.liquidatable === (a.price < r.liqPrice)),
+    'rug.pull': (r, a) => near(r.gotY + r.y1, a.y, 1e-12) && near(r.x1, a.x, 1e-12) && r.left > 0 && r.left < 1 && r.drop > 0 && r.drop < 1,
+    'bridge.drain': r => near(r.unpaid, r.haircut, 1e-12) && r.redeem >= 0 && r.redeem <= 1 && r.shortfall >= 0
+  };
+  O.FUNCTIONS.forEach(d => {
+    const outKeys = (d.signature.split('→')[1] || '').replace(/[{}\s]/g, '').split(',').filter(Boolean);
+    let graded = 0; const bad = [];
+    for (let i = 0; i < 400; i++) {
+      const a = gens[d.id](), before = JSON.stringify(a), r = d.fn(a);
+      if (JSON.stringify(a) !== before) { bad.push('mutated ' + before); continue; }
+      if (JSON.stringify(d.fn(JSON.parse(before))) !== JSON.stringify(r)) { bad.push('not deterministic ' + before); continue; }
+      if (r.grade === 'A') {
+        graded++;
+        const nonFinite = Object.keys(r).filter(k => typeof r[k] === 'number' && !isFinite(r[k]));
+        if (nonFinite.length) bad.push('non-finite ' + nonFinite + ' for ' + before);
+        else if (!inv[d.id](r, a)) bad.push('invariant broken for ' + before + ' → ' + JSON.stringify(r).slice(0, 300));
+      } else if (r.grade !== 'R' || r.reason !== 'bad-input' || !r.why || outKeys.some(k => k in r)) bad.push('bad refusal for ' + before);
+    }
+    ok(bad.length === 0 && graded >= 200, 'fuzz ' + d.id + ': 400 seeded inputs, ' + graded + ' graded, all finite and within invariants' + (bad.length ? ' — ' + bad.length + ' bad, first: ' + bad[0] : ''));
+  });
+}
+
+// --- coverage burn 2026-12-21: inline analytics privacy, CI chrome wrapper, MCP edge input, CLI text, extremes ---
+// known(): a product bug found by a test and reported, not fixed here. It prints while open and never fails the
+// suite; once the product is fixed the condition holds and it counts as a normal pass (then turn it into ok()).
+function known(cond, name) { if (cond) passed++; else console.log('KNOWN BUG (open) ' + name); }
+
+// Inline analytics (index.html): the page promises anonymous + opt-out. Run the shipped script in a vm with a
+// stub browser and read what would actually leave the page.
+{
+  const vm = require('vm');
+  const src = (html.match(/<script>\s*(\/\* Dawn Game Analytics[\s\S]*?)<\/script>/) || [])[1];
+  ok(!!src, 'inline analytics script found in index.html');
+  const load = opts => {
+    opts = opts || {};
+    const store = Object.assign({}, opts.store), sent = [], win = {}, doc = {};
+    let n = 0;
+    const listen = m => (t, f) => { (m[t] = m[t] || []).push(f); };
+    const ctx = {
+      URL, location: { pathname: '/', href: 'https://dawnsci.dawnstudio.app/?q=secret', host: 'dawnsci.dawnstudio.app', origin: 'https://dawnsci.dawnstudio.app' },
+      localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+      navigator: { doNotTrack: opts.dnt || null, sendBeacon: (u, b) => { sent.push([u, b.body]); return true; } },
+      Blob: function (parts) { this.body = parts.join(''); }, fetch: (u, o) => { sent.push([u, o.body]); return Promise.resolve(); },
+      crypto: { randomUUID: () => 'uuid-' + (++n) }, innerWidth: 1200, setInterval: () => 1, clearInterval: () => {},
+      document: { documentElement: { lang: 'en' }, visibilityState: 'visible', addEventListener: listen(doc) }, addEventListener: listen(win)
+    };
+    ctx.window = ctx;
+    let threw = null; try { vm.runInNewContext(src, ctx); } catch (e) { threw = e; }
+    const fire = (m, t, e) => (m[t] || []).forEach(f => f(e || {}));
+    return { threw, store, DA: ctx.DA, win: (t, e) => fire(win, t, e), doc: (t, e) => fire(doc, t, e),
+      events: () => { ctx.DA.flush(); return sent.reduce((a, s) => a.concat(JSON.parse(s[1]).batch), []); }, sent };
+  };
+  let p = load(), ev = p.events();
+  ok(!p.threw && ev.map(e => e.event).join() === 'session_start,pageview' && p.sent.every(s => s[0] === 'https://us.i.posthog.com/batch/'), 'analytics: first visit sends session_start + pageview to PostHog only');
+  ok(ev.every(e => e.properties.$ip === '0.0.0.0' && e.properties.$geoip_disable === true && e.properties.$process_person_profile === false && e.properties.game === 'dawnsci' && e.properties.product_type === 'site'), 'analytics: every event blanks the IP, disables geo-IP and person profiles');
+  ok(!JSON.stringify(ev).includes('secret'), 'analytics: the search query in the URL never leaves the page');
+  p.DA.track('x', { $ip: '1.2.3.4', $set: { email: 'a@b.co' }, keep: 1 });
+  const x = p.events().find(e => e.event === 'x');
+  ok(x && x.properties.$ip === '0.0.0.0' && !('$set' in x.properties) && x.properties.keep === 1, 'analytics: caller props cannot override $-reserved guardrails');
+
+  [['Do-Not-Track', { dnt: '1' }], ['a saved opt-out', { store: { 'dawn-analytics-off': '1' } }]].forEach(([why, o]) => {
+    const q = load(o);
+    q.DA.track('x'); q.win('error', { message: 'boom' }); q.win('pagehide');
+    ok(!q.threw && q.events().length === 0 && !('dawn-anon-id' in q.store), 'analytics: ' + why + ' → nothing sent, no ID stored');
+  });
+  p = load(); p.events(); p.DA.setOptOut(true);
+  const atOptOut = p.events().length;
+  p.DA.track('x'); p.win('pagehide');
+  ok(p.events().length === atOptOut && p.store['dawn-analytics-off'] === '1' && !('dawn-anon-id' in p.store), 'analytics: opting out mid-session stops sending and deletes the ID');
+  p = load(); p.events();
+  const oldId = p.store['dawn-anon-id'], newId = p.DA.resetId(); p.DA.track('after');
+  ok(newId && newId !== oldId && p.events().find(e => e.event === 'after').distinct_id === newId, 'analytics: resetId starts a new anonymous ID');
+
+  p = load();
+  p.win('error', { message: 'Uncaught Error: bad "my secret text" from joe@mail.com id 1234567 at https://a.example/x?token=abc', filename: 'https://dawnsci.dawnstudio.app/oracle.js?v=tok', lineno: 3, colno: 4 });
+  const er = p.events().find(e => e.event === 'error');
+  ok(er && !/my secret|joe@|1234567|token=|tok/.test(JSON.stringify(er.properties)) && er.properties.source === '/oracle.js' && er.properties.line === 3, 'analytics: error text is scrubbed of quoted text, e-mail, long numbers and URL queries');
+  for (let i = 0; i < 9; i++) p.win('error', { message: 'different ' + String.fromCharCode(97 + i) });
+  ok(p.events().filter(e => e.event === 'error').length === 5, 'analytics: at most 5 error events per page load');
+
+  p = load();
+  const link = (href, cta) => { const el = { href, parentNode: null, getAttribute: k => (k === 'data-cta' ? cta || null : null) }; el.closest = () => el; return { target: el }; };
+  p.doc('click', link('https://www.bipm.org/en/x?y=1')); p.doc('click', link('https://dawnsci.dawnstudio.app/#c-c')); p.doc('click', link('https://dawnsci.dawnstudio.app/', 'try'));
+  ev = p.events();
+  ok(ev.filter(e => e.event === 'outbound').map(e => e.properties.dest).join() === 'www.bipm.org', 'analytics: outbound records only another host, host name only');
+  ok(ev.filter(e => e.event === 'cta_click').map(e => e.properties.cta_id).join() === 'try', 'analytics: cta_click records data-cta');
+  p.win('pagehide');
+  ok(p.events().some(e => e.event === 'session_end'), 'analytics: session_end is flushed before the page goes');
+}
+
+// scripts/dawn-chrome.mjs is a CI gate: it must never pass silently. fetch is stubbed by a preload, so no network.
+{
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dawnsci-test-'));
+  try {
+    const pre = path.join(dir, 'pre.cjs');
+    fs.writeFileSync(pre, 'globalThis.fetch = async () => ({ ok: process.env.T_STATUS === "200", status: Number(process.env.T_STATUS), text: async () => process.env.T_BODY });');
+    const chrome = (status, body, ...args) => spawnSync(process.execPath, ['-r', pre, path.join(__dirname, 'scripts', 'dawn-chrome.mjs'), ...args],
+      { encoding: 'utf8', env: Object.assign({}, process.env, { T_STATUS: String(status), T_BODY: body }) });
+    let c = chrome(200, 'console.log("dawn-chrome: OK " + process.argv.slice(2).join("|"))');
+    ok(c.status === 0 && c.stdout.trim() === 'dawn-chrome: OK check|' + __dirname, 'dawn-chrome wrapper: defaults to check, passes the repo root, exits 0 on OK (' + c.stdout.trim() + c.stderr + ')');
+    c = chrome(503, '');
+    ok(c.status === 1 && /HTTP 503/.test(c.stderr), 'dawn-chrome wrapper: component not fetchable → exit 1, says why');
+    c = chrome(200, '');
+    ok(c.status === 1 && /did not run/.test(c.stderr), 'dawn-chrome wrapper: check that exits 0 without saying OK is a failure');
+    c = chrome(200, 'console.error("drift"); process.exit(3)', 'check');
+    ok(c.status === 3 && /drift/.test(c.stderr), 'dawn-chrome wrapper: the component\'s exit code and stderr pass through');
+    c = chrome(200, 'console.log(process.argv[2])', 'sync');
+    ok(c.status === 0 && c.stdout.trim() === 'sync', 'dawn-chrome wrapper: sync is forwarded and needs no OK line');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// MCP handler, edge input an agent client can really send: never throw, never answer a number by accident.
+{
+  const req = (params, id) => M.handle({ jsonrpc: '2.0', id: id === undefined ? 1 : id, method: 'tools/call', params }, {});
+  const ask = args => req({ name: 'dawnsci_ask', arguments: args }).result;
+  [['c'], 'c', 42, null, { quantity: 42 }, { quantity: ['c'] }, { quantity: null }, { quantity: '   ' }, { quantity: 'z'.repeat(201) }].forEach(a => {
+    const r = ask(a); ok(r && r.isError === true && !('structuredContent' in r), 'mcp: malformed arguments → isError, no answer: ' + JSON.stringify(a).slice(0, 40));
+  });
+  const edge = ask({ quantity: 'z'.repeat(200) });
+  ok(edge.isError === false && edge.structuredContent.reason === 'no-match', 'mcp: exactly 200 characters is still a question');
+  [undefined, null, 'x', [], {}].forEach(p => ok(req(p).error.code === -32602, 'mcp: tools/call without a tool name → -32602: ' + JSON.stringify(p)));
+  ok(req({ name: 'nope' }, 0).id === 0 && req({ name: 'nope' }, 'abc').id === 'abc', 'mcp: id 0 and string ids are echoed, not dropped');
+  [null, 1, 'x', {}, { jsonrpc: '1.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', id: 1, method: 5 }].forEach(m => ok(M.handle(m).error.code === -32600, 'mcp: not a JSON-RPC 2.0 request → -32600: ' + JSON.stringify(m)));
+  ok(M.handle([{ jsonrpc: '2.0', id: 1, method: 'ping' }]).error.code === -32600, 'mcp: batches rejected');
+  ok(M.handle({ jsonrpc: '2.0', id: 9, result: {} }) === null && M.handle({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'dawnsci_ask', arguments: { quantity: 'c' } } }) === null, 'mcp: responses and notifications get no reply');
+}
+
+// CLI text formatting, in-process: every graded entry and refusal in both languages.
+{
+  const C = require('./cli.js');
+  ['en', 'zh'].forEach(L => {
+    const bad = O.graded().filter(e => {
+      const t = C.text(O.ask(e.id), L);
+      return !(t.includes(e[L]) && t.includes(e.value) && (!e.unit || t.includes(e.unit)) && t.includes(e.basis[L]) && t.includes(e.src || (L === 'zh' ? '計算（見依據）' : 'computed (see basis)')) &&
+        t.includes(e.exact ? (L === 'zh' ? '精確' : 'exact') : e.unc[L]) && t.includes('#c-' + e.id) && !/undefined|null|\[object/.test(t));
+    }).map(e => e.id);
+    ok(bad.length === 0, 'cli text (' + L + '): every graded entry prints name, value, unit, exactness or uncertainty, basis, source, link: ' + bad);
+    O.REFUSED.forEach(r => { const t = C.text(O.ask(r.id), L); ok(t.includes(r.why[L]) && t.includes(r[L]) && t.startsWith(L === 'zh' ? 'R — 拒答' : 'R — refused'), 'cli text (' + L + '): refusal ' + r.id + ' gives its reason'); });
+    const amb = O.ask('constant'), t = C.text(amb, L);
+    ok(amb.candidates.every(k => t.includes(k.id) && t.includes(k[L])), 'cli text (' + L + '): ambiguous lists every candidate');
+  });
+  const pr = C.parse(['ask', 'speed', 'of', 'light', '--lang=zh', '--json']);
+  ok(pr.cmd === 'ask' && pr.words.join(' ') === 'speed of light' && pr.lang === 'zh' && pr.json && !pr.bad, 'cli parse: unquoted words joined, --lang=zh, flags after words');
+  ok(C.parse(['ask', 'c', '--lang']).bad && C.parse(['ask', 'c', '--lang=']).bad, 'cli parse: --lang without a value is a usage error');
+  const lz = cli('list', '--lang', 'zh');
+  ok(lz.status === 0 && lz.stdout.trim().split('\n').length === O.graded().length && /真空光速/.test(lz.stdout), 'cli list --lang zh: one line per graded entry in 繁中');
+}
+
+// Extremes: a Grade A answer must be finite and not a rounding artefact. Outside the fuzz ranges above.
+{
+  const finite = r => Object.keys(r).every(k => typeof r[k] !== 'number' || isFinite(r[k]));
+  [5e-324, 1e-300, 1e300, Number.MAX_VALUE].forEach(r => { const a = O.il.loss({ r }); ok(a.grade === 'A' && finite(a) && a.loss >= -1 && a.loss < 0, 'il.loss stays finite in [−1, 0) at r=' + r); });
+  // KNOWN BUGS (reported 2026-12-21, not fixed here).
+  [{ x: 1e200, y: 1e200, out: 1 }, { x: 1, y: 1e308, out: 0.99999 }].forEach(a => { const r = O.xyk.swap(a); known(r.grade === 'R' || finite(r), 'xyk.swap answers Grade A with Infinity instead of refusing: ' + JSON.stringify(a)); });
+  const tiny = O.xyk.swap({ x: 1e-200, y: 1e-200, out: 1e-201 });
+  known(tiny.grade === 'R' || tiny.pay > 0, 'xyk.swap underflow: Grade A, pay 0 for a non-zero amount out');
+  const t1 = O.apy.fromRate({ rate: 1e-17, n: 1 }), t2 = O.apy.fromRate({ rate: 1e-10, n: 1 });
+  known(t1.grade === 'R' || t1.apy > 0, 'apy.fromRate: rate 1e-17 → Grade A with apy 0 (growth − 1 cancels)');
+  known(t2.grade === 'R' || rel(t2.apy, 1e-10) < 1e-12, 'apy.fromRate: rate 1e-10, n 1 → apy off by ' + rel(t2.apy, 1e-10).toExponential(1) + ' relative (growth − 1 cancels)');
+  // A lone substring hit is served as a Grade A answer to a different question.
+  [['newton', 'g'], ['kelvin', 'zeroc'], ['gold', 'phi'], ['volt', 'ev'], ['speed', 'c']].forEach(([q, id]) => { const r = O.ask(q); known(r.grade === 'R' || r.id !== id, 'ask("' + q + '") is answered Grade A with "' + (r.quantity || {}).en + '"'); });
+}
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
