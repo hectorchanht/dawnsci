@@ -10,6 +10,7 @@ A Dawn Studio project — live at https://dawnsci.dawnstudio.app
 
 - `index.html` — the public page: END GOAL, ROADMAP, STATUS, and the searchable oracle table.
 - `oracle.js` — the single source of every number on the page (25 Grade A entries + the refused list), its rules and its renderer.
+- `values.json` — the same answers and refusals as plain JSON (`dawnsci.values/v1`), generated from `oracle.js` by `node scripts/build-values.js`; `test.js` fails when it is out of date. OpenOracle reads it live.
 - `cli.js` — the CLI: `dawnsci ask <quantity>`, `dawnsci mcp`. Formats only; every number comes from `oracle.js`.
 - `mcp.js` — the MCP server (stdio): tool `dawnsci_ask`, a thin wrapper over `DawnSciOracle.ask()`.
 - `mcp-sdk-check.js` — conformance check: drives the server with the official MCP SDK client (CI runs it).

@@ -1,0 +1,606 @@
+{
+ "format": "dawnsci.values/v1",
+ "checked": "2026-12-06",
+ "values": [
+  {
+   "grade": "A",
+   "id": "c",
+   "symbol": "c",
+   "quantity": {
+    "en": "Speed of light in vacuum",
+    "zh": "真空光速"
+   },
+   "value": "299 792 458",
+   "num": 299792458,
+   "unit": "m/s",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "SI defining constant (BIPM, 2019)",
+    "zh": "SI 定義常數（BIPM，2019）"
+   },
+   "source": "https://www.bipm.org/en/measurement-units/si-defining-constants",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-c"
+  },
+  {
+   "grade": "A",
+   "id": "h",
+   "symbol": "h",
+   "quantity": {
+    "en": "Planck constant",
+    "zh": "普朗克常數"
+   },
+   "value": "6.626 070 15 × 10⁻³⁴",
+   "num": 6.62607015e-34,
+   "unit": "J s",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "SI defining constant (BIPM, 2019)",
+    "zh": "SI 定義常數（BIPM，2019）"
+   },
+   "source": "https://www.bipm.org/en/measurement-units/si-defining-constants",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-h"
+  },
+  {
+   "grade": "A",
+   "id": "e",
+   "symbol": "e",
+   "quantity": {
+    "en": "Elementary charge",
+    "zh": "基本電荷"
+   },
+   "value": "1.602 176 634 × 10⁻¹⁹",
+   "num": 1.602176634e-19,
+   "unit": "C",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "SI defining constant (BIPM, 2019)",
+    "zh": "SI 定義常數（BIPM，2019）"
+   },
+   "source": "https://www.bipm.org/en/measurement-units/si-defining-constants",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-e"
+  },
+  {
+   "grade": "A",
+   "id": "k",
+   "symbol": "k",
+   "quantity": {
+    "en": "Boltzmann constant",
+    "zh": "玻爾茲曼常數"
+   },
+   "value": "1.380 649 × 10⁻²³",
+   "num": 1.380649e-23,
+   "unit": "J/K",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "SI defining constant (BIPM, 2019)",
+    "zh": "SI 定義常數（BIPM，2019）"
+   },
+   "source": "https://www.bipm.org/en/measurement-units/si-defining-constants",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-k"
+  },
+  {
+   "grade": "A",
+   "id": "na",
+   "symbol": "Nₐ",
+   "quantity": {
+    "en": "Avogadro constant",
+    "zh": "亞佛加德羅常數"
+   },
+   "value": "6.022 140 76 × 10²³",
+   "num": 6.02214076e+23,
+   "unit": "mol⁻¹",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "SI defining constant (BIPM, 2019)",
+    "zh": "SI 定義常數（BIPM，2019）"
+   },
+   "source": "https://www.bipm.org/en/measurement-units/si-defining-constants",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-na"
+  },
+  {
+   "grade": "A",
+   "id": "cs",
+   "symbol": "Δν_Cs",
+   "quantity": {
+    "en": "Caesium-133 hyperfine frequency (defines the second)",
+    "zh": "銫-133 超精細躍遷頻率（定義「秒」）"
+   },
+   "value": "9 192 631 770",
+   "num": 9192631770,
+   "unit": "Hz",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "SI defining constant (BIPM)",
+    "zh": "SI 定義常數（BIPM）"
+   },
+   "source": "https://www.bipm.org/en/measurement-units/si-defining-constants",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-cs"
+  },
+  {
+   "grade": "A",
+   "id": "kcd",
+   "symbol": "K_cd",
+   "quantity": {
+    "en": "Luminous efficacy of 540 THz light",
+    "zh": "540 THz 光嘅發光效能"
+   },
+   "value": "683",
+   "num": 683,
+   "unit": "lm/W",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "SI defining constant (BIPM)",
+    "zh": "SI 定義常數（BIPM）"
+   },
+   "source": "https://www.bipm.org/en/measurement-units/si-defining-constants",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-kcd"
+  },
+  {
+   "grade": "A",
+   "id": "r",
+   "symbol": "R",
+   "quantity": {
+    "en": "Molar gas constant (Nₐ·k)",
+    "zh": "摩爾氣體常數（Nₐ·k）"
+   },
+   "value": "8.314 462 618…",
+   "num": 8.314462618,
+   "unit": "J mol⁻¹ K⁻¹",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Exact: Nₐ × k (NIST CODATA 2022)",
+    "zh": "精確：Nₐ × k（NIST CODATA 2022）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?r",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-r"
+  },
+  {
+   "grade": "A",
+   "id": "f",
+   "symbol": "F",
+   "quantity": {
+    "en": "Faraday constant (Nₐ·e)",
+    "zh": "法拉第常數（Nₐ·e）"
+   },
+   "value": "96 485.332 12…",
+   "num": 96485.33212,
+   "unit": "C/mol",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Exact: Nₐ × e (NIST CODATA 2022)",
+    "zh": "精確：Nₐ × e（NIST CODATA 2022）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?f",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-f"
+  },
+  {
+   "grade": "A",
+   "id": "sigma",
+   "symbol": "σ",
+   "quantity": {
+    "en": "Stefan–Boltzmann constant",
+    "zh": "斯特藩–玻爾茲曼常數"
+   },
+   "value": "5.670 374 419… × 10⁻⁸",
+   "num": 5.670374419e-8,
+   "unit": "W m⁻² K⁻⁴",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Exact: from h, c, k (NIST CODATA 2022)",
+    "zh": "精確：由 h、c、k 推出（NIST CODATA 2022）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?sigma",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-sigma"
+  },
+  {
+   "grade": "A",
+   "id": "ev",
+   "symbol": "eV",
+   "quantity": {
+    "en": "Electron volt in joules",
+    "zh": "電子伏特換算焦耳"
+   },
+   "value": "1.602 176 634 × 10⁻¹⁹",
+   "num": 1.602176634e-19,
+   "unit": "J",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Exact: 1 eV = e × 1 V (NIST CODATA 2022)",
+    "zh": "精確：1 eV = e × 1 V（NIST CODATA 2022）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?evj",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-ev"
+  },
+  {
+   "grade": "A",
+   "id": "g",
+   "symbol": "G",
+   "quantity": {
+    "en": "Newtonian constant of gravitation",
+    "zh": "萬有引力常數"
+   },
+   "value": "6.674 30(15) × 10⁻¹¹",
+   "num": 6.6743e-11,
+   "unit": "m³ kg⁻¹ s⁻²",
+   "exact": false,
+   "uncertainty": {
+    "en": "± 0.000 15 × 10⁻¹¹ (relative 2.2 × 10⁻⁵)",
+    "zh": "± 0.000 15 × 10⁻¹¹（相對 2.2 × 10⁻⁵）"
+   },
+   "basis": {
+    "en": "Measured: CODATA 2022 (NIST)",
+    "zh": "量度值：CODATA 2022（NIST）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?bg",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-g"
+  },
+  {
+   "grade": "A",
+   "id": "alpha",
+   "symbol": "α",
+   "quantity": {
+    "en": "Fine-structure constant",
+    "zh": "精細結構常數"
+   },
+   "value": "7.297 352 5643(11) × 10⁻³",
+   "num": 0.0072973525643,
+   "unit": "(dimensionless)",
+   "exact": false,
+   "uncertainty": {
+    "en": "± 0.000 000 0011 × 10⁻³ (relative 1.6 × 10⁻¹⁰)",
+    "zh": "± 0.000 000 0011 × 10⁻³（相對 1.6 × 10⁻¹⁰）"
+   },
+   "basis": {
+    "en": "Measured: CODATA 2022 (NIST)",
+    "zh": "量度值：CODATA 2022（NIST）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?alph",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-alpha"
+  },
+  {
+   "grade": "A",
+   "id": "me",
+   "symbol": "mₑ",
+   "quantity": {
+    "en": "Electron mass",
+    "zh": "電子質量"
+   },
+   "value": "9.109 383 7139(28) × 10⁻³¹",
+   "num": 9.1093837139e-31,
+   "unit": "kg",
+   "exact": false,
+   "uncertainty": {
+    "en": "± 0.000 000 0028 × 10⁻³¹ (relative 3.1 × 10⁻¹⁰)",
+    "zh": "± 0.000 000 0028 × 10⁻³¹（相對 3.1 × 10⁻¹⁰）"
+   },
+   "basis": {
+    "en": "Measured: CODATA 2022 (NIST)",
+    "zh": "量度值：CODATA 2022（NIST）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?me",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-me"
+  },
+  {
+   "grade": "A",
+   "id": "mp",
+   "symbol": "mₚ",
+   "quantity": {
+    "en": "Proton mass",
+    "zh": "質子質量"
+   },
+   "value": "1.672 621 925 95(52) × 10⁻²⁷",
+   "num": 1.67262192595e-27,
+   "unit": "kg",
+   "exact": false,
+   "uncertainty": {
+    "en": "± 0.000 000 000 52 × 10⁻²⁷ (relative 3.1 × 10⁻¹⁰)",
+    "zh": "± 0.000 000 000 52 × 10⁻²⁷（相對 3.1 × 10⁻¹⁰）"
+   },
+   "basis": {
+    "en": "Measured: CODATA 2022 (NIST)",
+    "zh": "量度值：CODATA 2022（NIST）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?mp",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-mp"
+  },
+  {
+   "grade": "A",
+   "id": "gn",
+   "symbol": "gₙ",
+   "quantity": {
+    "en": "Standard acceleration of gravity",
+    "zh": "標準重力加速度"
+   },
+   "value": "9.806 65",
+   "num": 9.80665,
+   "unit": "m/s²",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Conventional value, 3rd CGPM 1901 (NIST CODATA lists it exact)",
+    "zh": "約定值，1901 年第 3 屆 CGPM（NIST CODATA 列為精確）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?gn",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-gn"
+  },
+  {
+   "grade": "A",
+   "id": "atm",
+   "symbol": "atm",
+   "quantity": {
+    "en": "Standard atmosphere",
+    "zh": "標準大氣壓"
+   },
+   "value": "101 325",
+   "num": 101325,
+   "unit": "Pa",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Conventional value, 10th CGPM 1954 (NIST CODATA lists it exact)",
+    "zh": "約定值，1954 年第 10 屆 CGPM（NIST CODATA 列為精確）"
+   },
+   "source": "https://physics.nist.gov/cgi-bin/cuu/Value?stdatm",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-atm"
+  },
+  {
+   "grade": "A",
+   "id": "zeroc",
+   "symbol": "0 °C",
+   "quantity": {
+    "en": "Zero degrees Celsius in kelvin",
+    "zh": "攝氏零度換算 kelvin"
+   },
+   "value": "273.15",
+   "num": 273.15,
+   "unit": "K",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Definition: t/°C = T/K − 273.15 (SI Brochure)",
+    "zh": "定義：t/°C = T/K − 273.15（SI Brochure）"
+   },
+   "source": "https://www.bipm.org/en/publications/si-brochure",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-zeroc"
+  },
+  {
+   "grade": "A",
+   "id": "au",
+   "symbol": "au",
+   "quantity": {
+    "en": "Astronomical unit",
+    "zh": "天文單位"
+   },
+   "value": "149 597 870 700",
+   "num": 149597870700,
+   "unit": "m",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Definition: IAU 2012 Resolution B2, listed in SI Brochure Table 8",
+    "zh": "定義：IAU 2012 決議 B2，載於 SI Brochure 表 8"
+   },
+   "source": "https://www.bipm.org/en/publications/si-brochure",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-au"
+  },
+  {
+   "grade": "A",
+   "id": "litre",
+   "symbol": "L",
+   "quantity": {
+    "en": "Litre in cubic metres",
+    "zh": "公升換算立方米"
+   },
+   "value": "0.001",
+   "num": 0.001,
+   "unit": "m³",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Definition: 1 L = 1 dm³ (SI Brochure Table 8)",
+    "zh": "定義：1 L = 1 dm³（SI Brochure 表 8）"
+   },
+   "source": "https://www.bipm.org/en/publications/si-brochure",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-litre"
+  },
+  {
+   "grade": "A",
+   "id": "day",
+   "symbol": "d",
+   "quantity": {
+    "en": "Seconds in a day",
+    "zh": "一日嘅秒數"
+   },
+   "value": "86 400",
+   "num": 86400,
+   "unit": "s",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Definition: 1 d = 24 h = 86 400 s (SI Brochure Table 8)",
+    "zh": "定義：1 d = 24 h = 86 400 s（SI Brochure 表 8）"
+   },
+   "source": "https://www.bipm.org/en/publications/si-brochure",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-day"
+  },
+  {
+   "grade": "A",
+   "id": "inch",
+   "symbol": "in",
+   "quantity": {
+    "en": "Inch in metres",
+    "zh": "英寸換算米"
+   },
+   "value": "0.0254",
+   "num": 0.0254,
+   "unit": "m",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Definition: international inch, 1959 agreement (NIST SP 811)",
+    "zh": "定義：1959 年國際英寸協定（NIST SP 811）"
+   },
+   "source": "https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b8",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-inch"
+  },
+  {
+   "grade": "A",
+   "id": "pi",
+   "symbol": "π",
+   "quantity": {
+    "en": "Pi (circumference ÷ diameter)",
+    "zh": "圓周率"
+   },
+   "value": "3.141 592 653 589 79…",
+   "num": 3.141592653589793,
+   "unit": "",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Mathematics (digits: OEIS A000796)",
+    "zh": "數學（位數：OEIS A000796）"
+   },
+   "source": "https://oeis.org/A000796",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-pi"
+  },
+  {
+   "grade": "A",
+   "id": "phi",
+   "symbol": "φ",
+   "quantity": {
+    "en": "Golden ratio (1+√5)/2",
+    "zh": "黃金比例 (1+√5)/2"
+   },
+   "value": "1.618 033 988 749 89…",
+   "num": 1.618033988749895,
+   "unit": "",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Mathematics (digits: OEIS A001622)",
+    "zh": "數學（位數：OEIS A001622）"
+   },
+   "source": "https://oeis.org/A001622",
+   "computed": false,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-phi"
+  },
+  {
+   "grade": "A",
+   "id": "days2026",
+   "symbol": "2026",
+   "quantity": {
+    "en": "Days in the year 2026",
+    "zh": "2026 年嘅日數"
+   },
+   "value": "365",
+   "num": 365,
+   "unit": "days",
+   "exact": true,
+   "uncertainty": null,
+   "basis": {
+    "en": "Gregorian rule: 2026 is not divisible by 4, so not a leap year",
+    "zh": "格里曆規則：2026 唔能被 4 整除，唔係閏年"
+   },
+   "source": null,
+   "computed": true,
+   "checked": "2026-12-06",
+   "page": "https://dawnsci.dawnstudio.app/#c-days2026"
+  }
+ ],
+ "refused": [
+  {
+   "id": "hubble",
+   "quantity": {
+    "en": "Hubble constant H₀",
+    "zh": "哈勃常數 H₀"
+   },
+   "grade": "R",
+   "why": {
+    "en": "Leading measurements disagree (about 67 vs 73 km/s/Mpc — the \"Hubble tension\"). No single primary value to grade.",
+    "zh": "主要量度互相矛盾（約 67 對 73 km/s/Mpc，即「哈勃張力」）。冇單一 primary 數值可評級。"
+   }
+  },
+  {
+   "id": "stars",
+   "quantity": {
+    "en": "Number of stars in the Milky Way",
+    "zh": "銀河系恆星數目"
+   },
+   "grade": "R",
+   "why": {
+    "en": "Only model estimates exist, spread widely (roughly 100 to 400 billion). No primary count.",
+    "zh": "只有模型估算，範圍好闊（約 1000 億至 4000 億）。冇 primary 點算。"
+   }
+  },
+  {
+   "id": "population",
+   "quantity": {
+    "en": "World population right now",
+    "zh": "此刻世界人口"
+   },
+   "grade": "R",
+   "why": {
+    "en": "No primary source counts it in real time; live counters are projections.",
+    "zh": "冇 primary 來源實時點算；網上計數器只係推算。"
+   }
+  }
+ ]
+}

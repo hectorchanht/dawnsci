@@ -17,6 +17,7 @@ DawnSci never picks a value for you: an ambiguous question returns the candidate
 ## Data
 
 - [oracle.js](https://dawnsci.dawnstudio.app/oracle.js): the data recipe — every entry (value, numeric value, unit, exact or CODATA uncertainty, basis, primary source URL), the refused list and the rules; plain script, no dependencies. `DawnSciOracle.ask(q)` is the core the CLI and the MCP server call.
+- [values.json](https://dawnsci.dawnstudio.app/values.json): every graded value and every refusal as plain JSON (`dawnsci.values/v1`), generated from oracle.js. OpenOracle (https://openoracle.dawnstudio.app) reads it live.
 - [cli.js](https://dawnsci.dawnstudio.app/cli.js): the CLI; formats only.
 - [mcp.js](https://dawnsci.dawnstudio.app/mcp.js): the MCP server; wraps `ask()`, holds no numbers.
 - Entry URL: `https://dawnsci.dawnstudio.app/#c-<id>` (for example `#c-g`) · search URL: `https://dawnsci.dawnstudio.app/?q=<text>` · `?lang=zh` for 繁中.

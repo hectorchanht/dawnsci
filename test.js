@@ -595,10 +595,19 @@ ok(/Sixth function shipped: bridge\.drain/.test(status[1] || '') && /第六個�
 ok(/Functions:[^"]*bridge\.drain[^"]*shipped/.test(html) && /DawnSciOracle\.bridge\.drain\(…\)/.test(html), 'ROADMAP lists bridge.drain as shipped; the Functions intro names it');
 ok(/bridge\.drain/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')) && /bridge\.drain/.test(llms) && /#trap-bridge/.test(fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8')), 'README and llms.txt document bridge.drain (README names the OpenDeFi lesson it feeds)');
 
+// --- values.json: the same answers as plain JSON (read live by OpenOracle) --------------------
+const valuesFile = fs.readFileSync(path.join(__dirname, 'values.json'), 'utf8');
+ok(valuesFile === require('./scripts/build-values.js').build(), 'values.json is current with oracle.js (else run: node scripts/build-values.js)');
+const V = JSON.parse(valuesFile);
+ok(V.format === 'dawnsci.values/v1' && V.values.length === O.graded().length && V.refused.length === O.REFUSED.length, 'values.json holds every graded number and every refusal');
+ok(V.values.every(v => { const e = O.ENTRIES.find(x => x.id === v.id); return e && v.grade === 'A' && v.num === e.num && v.value === e.value && v.basis.en && (v.source || v.computed) && (v.exact || v.uncertainty); }), 'values.json: each value is oracle.js\'s own number, with its basis, source and uncertainty');
+ok(V.refused.every(r => r.grade === 'R' && r.why.en && r.why.zh && !('value' in r) && !('num' in r)), 'values.json: a refusal carries its reason and no number');
+ok(JSON.parse(fs.readFileSync(path.join(__dirname, '_routes.json'), 'utf8')).exclude.includes('/values.json'), 'values.json is on the publish allowlist');
+
 // --- live -------------------------------------------------------------------------------
 async function live() {
   const md5 = b => crypto.createHash('md5').update(b).digest('hex');
-  for (const f of ['index.html', 'oracle.js', 'cli.js', 'mcp.js', 'llms.txt']) {
+  for (const f of ['index.html', 'oracle.js', 'cli.js', 'mcp.js', 'llms.txt', 'values.json']) {
     const r = await fetch('https://dawnsci.dawnstudio.app/' + (f === 'index.html' ? '' : f) + '?t=' + Date.now());
     const body = Buffer.from(await r.arrayBuffer());
     ok(r.status === 200, 'live ' + f + ' 200');

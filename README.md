@@ -10,6 +10,7 @@ Dawn Studio 項目 — 網站：https://dawnsci.dawnstudio.app
 
 - `index.html` — 公開頁面：END GOAL、ROADMAP、STATUS，以及可搜尋的 oracle 表。
 - `oracle.js` — 頁面上每個數字的唯一來源（25 個 Grade A 條目 + 拒答列表），包括其規則及 renderer。
+- `values.json` — 同一批答案及拒答的純 JSON（`dawnsci.values/v1`），由 `node scripts/build-values.js` 從 `oracle.js` 產生；過時則 `test.js` fail。OpenOracle 即時讀取此檔。
 - `cli.js` — CLI：`dawnsci ask <quantity>`、`dawnsci mcp`。只負責格式；每個數字都來自 `oracle.js`。
 - `mcp.js` — MCP server（stdio）：tool `dawnsci_ask`，是 `DawnSciOracle.ask()` 的薄 wrapper。
 - `mcp-sdk-check.js` — conformance 檢查：以官方 MCP SDK client 驅動 server（由 CI 執行）。

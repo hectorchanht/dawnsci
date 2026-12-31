@@ -12,6 +12,7 @@
     "/llms.txt",
     "/mcp.js",
     "/og.png",
-    "/oracle.js"
+    "/oracle.js",
+    "/values.json"
   ]
 }
