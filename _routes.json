@@ -6,13 +6,18 @@
   "exclude": [
     "/",
     "/404",
+    "/apple-touch-icon.png",
     "/cli.js",
     "/dawn-chrome.json",
     "/favicon.svg",
+    "/icon-192.png",
+    "/icon-512-maskable.png",
+    "/icon-512.png",
     "/llms.txt",
     "/mcp.js",
     "/og.png",
     "/oracle.js",
+    "/site.webmanifest",
     "/values.json"
   ]
 }
